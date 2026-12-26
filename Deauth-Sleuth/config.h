@@ -73,6 +73,7 @@ static const int HEADER_H = 24;
 // Header SD icon
 static const int SD_ICON_X = 200;
 static const int SD_ICON_Y = 0;
+static const int SD_ICON_TOUCH_W = 24;  // Existing SD icon is also a touch control.
 
 // Packet artwork panel
 static const int SPRITE_PANEL_X = 8;
@@ -107,7 +108,30 @@ static const int TOUCH_SD_Y = 198;
 static const int TOUCH_SD_W = 304;
 static const int TOUCH_SD_H = 34;
 
+// ============================================================
+// Toast notifications (temporary footer strip; presentation only)
+// ============================================================
+static const bool TOAST_ENABLED = true;
+static const int TOAST_TOP = 194;
+static const int TOAST_HEIGHT = 44;
+static const unsigned long TOAST_HOLD_MS = 2000;
+static const uint16_t TOAST_ANIMATION_MS = 220;
+static const unsigned long TOAST_ALERT_COOLDOWN_MS = 5000;
+
+// The strip must fully cover the SD button without touching other panels.
+static_assert(TOAST_TOP >= SPRITE_INFO_Y + SPRITE_INFO_H &&
+              TOAST_TOP >= STATS_Y + STATS_H &&
+              TOAST_TOP <= TOUCH_SD_Y &&
+              TOAST_TOP + TOAST_HEIGHT >= TOUCH_SD_Y + TOUCH_SD_H &&
+              TOAST_TOP + TOAST_HEIGHT <= SCREEN_H,
+              "Toast strip must stay inside the footer");
+static_assert(TOUCH_SD_X == (SCREEN_W - TOUCH_SD_W) / 2,
+              "Toast and SD button must share the same centered strip");
+
 // Graph plot area
+// UI Kit uses an 8-bit sprite. Set false to select the original bar graph.
+static const bool GRAPH_USE_UI_KIT = true;
+static const unsigned long GRAPH_FRAME_INTERVAL_MS = 33;
 static const int GRAPH_POINTS = 64;
 static const int GRAPH_PLOT_X = GRAPH_X + 4;
 static const int GRAPH_PLOT_Y = GRAPH_Y + 20;
@@ -131,6 +155,20 @@ static const int TOUCH_HOP_X = 52;
 static const int TOUCH_HOP_Y = 0;
 static const int TOUCH_HOP_W = 104;
 static const int TOUCH_HOP_H = HEADER_H;
+
+// ============================================================
+// Dedicated display settings (themes, rotation, brightness, UI timing)
+// ============================================================
+static const bool SETTINGS_ENABLED = true;
+static const uint16_t SETTINGS_TOGGLE_ANIMATION_MS = 180;
+static const unsigned SYSTEM_DIM_PERCENT = 10; // Idle dim only; touch to restore.
+static_assert(SYSTEM_DIM_PERCENT >= 1 && SYSTEM_DIM_PERCENT < 25,
+              "Idle dim must be visible and below the lowest normal brightness");
+static const int SETTINGS_HEADER_X = 160;
+static const int SETTINGS_HEADER_W = 38;
+static_assert(SETTINGS_HEADER_X >= TOUCH_HOP_X + TOUCH_HOP_W &&
+              SETTINGS_HEADER_X + SETTINGS_HEADER_W <= SD_ICON_X,
+              "Settings gear must not overlap existing touch controls");
 
 // ============================================================
 // UI colors - RGB565 / TFT_eSPI colors

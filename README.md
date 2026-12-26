@@ -11,12 +11,16 @@
 
 # 🔎 Deauth Sleuth v1.21 Development
 
+> **Development branch:** v1.21 Home Assistant / USB Serial integration, synchronized with the v1.2.0 UI & System Customization release. Original detective artwork and dashboard are preserved. The [web flasher](https://atomnft.github.io/Deauth-Sleuth/flash0.html) installs the stable v1.2.0 builds, not this experimental serial/headless firmware. See the [changelog](CHANGELOG.md) and [known limitations](KNOWN_LIMITATIONS.md).
+
 ![Deauth Sleuth header](Images/header-image.png)
 
 Deauth Sleuth is a touchscreen ESP32 Wi-Fi monitoring project for the **ESP32-2432S028R**. It watches nearby 802.11 traffic in promiscuous mode, highlights **deauthentication / disassociation activity**, monitors for possible **Evil Twin** behavior, and shows live status on the built-in TFT with custom graphics and touch controls. <br>
-Flashing instructions & web flasher tool below.
+Source-build instructions and the web flasher are linked below.
 
 # 🏗️ Project Images
+
+These photos show the earlier dashboard and artwork; the v1.2.0 settings and information screens are not pictured.
 
 <h3>UI Overview</h3>
 <p align="center">
@@ -47,6 +51,51 @@ Flashing instructions & web flasher tool below.
 - Sends periodic JSON **status/heartbeat** messages for availability monitoring
 - Supports **Headless Mode** for display-free ESP32 monitoring nodes
 
+## What's new in v1.2.0
+
+Powered by [ATOMNFT ESP32 UI Kit v0.4.0](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0):
+
+| Component | Integration |
+| --- | --- |
+| Scrolling Graph | Smooth activity index graph, with the classic renderer as fallback |
+| Toast Notifications | Color-coded, queued alerts and status confirmations in the footer; tap to dismiss |
+| Animated Toggle | Smooth graph preference in Display Settings |
+| Radial Gauge | Read-only SD filesystem usage in Device Information |
+
+### Display settings
+
+Tap the gear icon in the dashboard header. Tap a value to cycle through its options.
+
+- **Rotation:** Original or 180° landscape.
+- **Theme:** Classic, Ocean, Amber, Forest. Decorative panel, border and graph colors change; the original art and alert color meanings do not.
+- **Brightness:** 25%, 50%, 75%, 100%, with immediate preview.
+- **Toast duration:** Configured default (2 seconds), 4 seconds or 6 seconds.
+- **Smooth graph:** ON/OFF using the UI Kit's animated toggle.
+
+### System settings
+
+Tap **SYSTEM SETTINGS** at the bottom of Display Settings.
+
+- **Idle dim timeout:** Never, 30, 60 or 120 seconds. Dims the backlight to 10% by default; the first touch wakes the display without activating a control. Monitoring continues, and settings and visible/queued toasts keep the display awake.
+- **Splash duration:** Configured default (2.8 seconds), 1 or 5 seconds; takes effect at next boot.
+- **RGB LED brightness:** 25%, 50%, 75% or 100%; existing LED colors and timing remain unchanged.
+
+**SAVE** applies both pages and stores preferences in ESP32 Preferences/NVS. **CANCEL** discards drafts, including brightness preview. **DEFAULTS** restores the original display and system settings as an unsaved draft. Earlier development display preferences are preserved when upgrading. Theme previews in the settings page; rotation applies on SAVE. If a toast is active when saving a flip, dismiss the toast and tap SAVE again.
+
+### Device information
+
+Tap **DEVICE INFORMATION** in System Settings to view firmware and UI Kit versions, uptime, available heap and SD filesystem used/free/total capacity. The storage gauge changes color at 75% and 90% usage. Capacity is read on entry or **REFRESH** only; the page does not enumerate or modify files or remount the card. Unavailable capacity is shown as N/A. Uptime and heap update once per second.
+
+The monitor continues running while these pages are open, and the original graph and counters are restored when returning to the dashboard. Notifications share their original footer strip and may temporarily cover the settings footer buttons.
+
+### Configuration and verification
+
+- The graph uses the original normalized activity index (0–100, not channel utilization), the existing sampling cadence and up to 120 visible samples. Set `GRAPH_USE_UI_KIT = false` for the classic graph.
+- Set `TOAST_ENABLED = false` for the classic SD footer, and adjust `TOAST_HOLD_MS` or `TOAST_ANIMATION_MS` in `config.h`.
+- Set `SETTINGS_ENABLED = false` to boot original display defaults without the settings gear. `SYSTEM_DIM_PERCENT` configures the dimmed backlight level.
+- The graph and gauge include low-memory fallback renderers. The gauge's 8,320-byte nominal pixel buffer is allocated only on Device Information and released on BACK.
+- The maintainer reported successful hardware tests for the graph, toasts, display and system settings, preference persistence and Device Information on December 26, 2026. The Arduino CI matrix builds both CYD display configurations using pinned dependencies. See [known limitations](KNOWN_LIMITATIONS.md) for the scope of verification.
+
 ## 👥 Evil Twin detection
 
 The Evil Twin detector passively learns nearby access points, then watches for duplicate SSIDs with suspicious differences. A duplicate SSID by itself is not treated as an attack because mesh systems, extenders, and multi-AP networks commonly share one network name.
@@ -67,7 +116,9 @@ The on-screen status cycles between **Learn**, **Clear**, **Sus**, and **HIGH**.
 - **Board:** ESP32-2432S028R
 - **Framework:** Arduino
 - **ESP32 core:** 2.0.10
-- **Display library:** TFT_eSPI
+- **Display library:** TFT_eSPI 2.5.43
+- **UI library:** ATOMNFT ESP32 UI Kit v0.4.0
+- **Board selection in Arduino IDE:** LOLIN D32
 - **Touch input:** `TFT_eSPI getTouch()`
 
 ## 🖥️ Headless mode
@@ -115,11 +166,11 @@ See [Home Assistant Serial Integration](docs/HOME_ASSISTANT_SERIAL.md) for confi
 - **State box:** toggle **Auto Scan / Manual Scan**
 - **CH area:** step channel in **Manual Scan**
 - **Hop area:** cycle hop presets in **Auto Scan**
-- **Bottom SD button:** toggle SD logging on or off
+- **Bottom SD button / header SD icon:** toggle SD logging on or off
+- **Header gear:** open Display Settings
+- **Footer toast:** tap a fully visible toast to dismiss it without changing logging
 
-Touch on this setup uses a mirrored X correction:
-- `tx = (SCREEN_W - 1) - rawTx;`
-- Y stays normal
+Touch coordinates are corrected for both supported landscape orientations.
 
 ## 🗄️ SD logging
 
@@ -172,13 +223,13 @@ millis,ssid,risk_score,state,reasons,known_bssid,suspect_bssid,known_channel,sus
 To flash this project in Arduino IDE, open the sketch and select **LOLIN D32** as the board.
 Although the hardware target is the **ESP32-2432S028R (Cheap Yellow Display / CYD)**, this board option is used for compiling and uploading in Arduino IDE.
 
-This project also relies on **TFT_eSPI**, so your display configuration must match the CYD hardware. A compatible **User_Setup** file has been included in the repo if needed. User-adjustable hardware, UI, scanner, logging, and sensitivity settings are stored in `config.h`. v1.21 also adds USB Serial controls, heartbeat timing, auto-start monitoring, and watched-network lists.
+Use ESP32 Arduino core **2.0.10**, **TFT_eSPI 2.5.43**, and [**ATOMNFT ESP32 UI Kit v0.4.0**](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0). Install the UI Kit ZIP using **Sketch → Include Library → Add .ZIP Library**. Use the matching supplied TFT_eSPI setup: `User_Setup_CYD.h` for ILI9341 or `User_Setup_CYD2USB.h` for ST7789. User-adjustable hardware and default UI settings remain in `config.h`. v1.21 also adds USB Serial controls, heartbeat timing, auto-start monitoring, and watched-network lists.
 
 Once the board and port are selected, compile and upload normally.
 
-## Flashing with the Web Tool
+## Web Flasher (v1.2.0)
 
-To flash with the online tool, just visit the link below. <br>
+Choose **CYD Micro-USB (ILI9341)** or **CYD2USB (ST7789)** to install the matching v1.2.0 build. Both merged images passed binary integrity checks and maintainer-reported physical flash tests. <br>
 <a href="https://atomnft.github.io/Deauth-Sleuth/flash0.html" target="_blank" rel="noopener noreferrer">
   <img src="Images/flash-button.png" alt="Flash Now" width="420" height="140">
 </a>

@@ -1,12 +1,13 @@
 {
   "name": "Deauth_Sleuth-CYD",
+  "version": "1.2.0",
   "builds": [
     {
       "chipFamily": "ESP32",
       "improv": false,
       "parts": [
         {
-          "path": "Deauth_Sleuth-CYD.bin",
+          "path": "Deauth_Sleuth-CYD.bin?v=1.2.0",
           "offset": 0
         }
       ]

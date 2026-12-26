@@ -1,6 +1,6 @@
 # Deauth Sleuth v1.21 — Home Assistant / USB Serial
 
-This guide covers the experimental USB Serial integration on the `feature/v1.21-home-assistant-serial` branch.
+This guide covers the experimental USB Serial integration on the `feature/v1.2-home-assistant-serial` branch.
 
 ## Overview
 
@@ -136,7 +136,7 @@ sensor.deauth_sleuth_free_heap
 
 - Deauth/disassoc and Evil Twin detection operate in parallel.
 - `HEADLESS_MODE 1` removes the need for an attached display during operation.
-- The default CYD touchscreen build remains unchanged with `HEADLESS_MODE 0`.
+- The default CYD touchscreen build uses the v1.2.0 display and system settings with `HEADLESS_MODE 0`. UI diagnostics are suppressed when JSON serial output is enabled.
 - Headless SD support is off by default to avoid assuming generic ESP32 SD wiring.
 - USB Serial output does **not** require SD logging to be enabled.
 - SD CSV logging remains available separately.

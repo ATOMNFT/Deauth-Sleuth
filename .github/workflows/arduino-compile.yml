@@ -1,0 +1,61 @@
+name: Arduino compilation
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile ${{ matrix.display }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - display: CYD (ILI9341)
+            setup: User_Setup_CYD.h
+          - display: CYD2USB (ST7789)
+            setup: User_Setup_CYD2USB.h
+    env:
+      ESP32_CORE: '2.0.10'
+      TFT_ESPI_VERSION: '2.5.43'
+      FQBN: esp32:esp32:d32
+      TFT_SETUP: ${{ matrix.setup }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ATOMNFT/ESP32-UI-Kit
+          ref: v0.4.0
+          path: ui-kit
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.2.2'
+      - name: Install pinned Arduino dependencies
+        run: |
+          set -euo pipefail
+          arduino-cli config init
+          arduino-cli config set directories.user "$RUNNER_TEMP/arduino-sketchbook"
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install "esp32:esp32@$ESP32_CORE"
+          arduino-cli lib update-index
+          arduino-cli lib install "TFT_eSPI@$TFT_ESPI_VERSION"
+      - name: Configure CYD display
+        run: |
+          set -euo pipefail
+          cp "$TFT_SETUP" "$RUNNER_TEMP/arduino-sketchbook/libraries/TFT_eSPI/User_Setup.h"
+      - name: Compile sketch (no upload)
+        run: |
+          set -euo pipefail
+          arduino-cli compile --fqbn "$FQBN" --library "$GITHUB_WORKSPACE/ui-kit" Deauth-Sleuth
