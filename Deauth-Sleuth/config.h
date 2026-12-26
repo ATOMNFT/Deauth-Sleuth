@@ -157,27 +157,15 @@ static const int TOUCH_HOP_W = 104;
 static const int TOUCH_HOP_H = HEADER_H;
 
 // ============================================================
-// Navigation menu (right-hand panel; presentation only)
+// Dedicated display settings (themes, rotation, brightness, UI timing)
 // ============================================================
-static const bool NAV_ENABLED = true;
-static const uint16_t NAV_ANIMATION_MS = 220;
-static const int NAV_HEADER_X = 160;
-static const int NAV_HEADER_W = 38;
-static const int NAV_X = GRAPH_X;
-static const int NAV_Y = GRAPH_Y;
-static const int NAV_W = GRAPH_W;
-static const int NAV_BOTTOM = STATS_Y + STATS_H;
-static const int NAV_ROW_H = 30;
-static const int NAV_ACTION_Y = NAV_Y + 4 * NAV_ROW_H + 6;
-static const int NAV_ACTION_H = NAV_BOTTOM - NAV_ACTION_Y;
-static_assert(NAV_HEADER_X >= TOUCH_HOP_X + TOUCH_HOP_W &&
-              NAV_HEADER_X + NAV_HEADER_W <= SD_ICON_X,
-              "Menu header button must not overlap existing touch controls");
-static_assert(NAV_X >= SPRITE_PANEL_X + SPRITE_PANEL_W &&
-              NAV_X + NAV_W <= SCREEN_W &&
-              NAV_Y >= HEADER_H && NAV_BOTTOM <= TOAST_TOP &&
-              NAV_ACTION_H >= 24,
-              "Navigation menu must stay inside the right-hand panel");
+static const bool SETTINGS_ENABLED = true;
+static const uint16_t SETTINGS_TOGGLE_ANIMATION_MS = 180;
+static const int SETTINGS_HEADER_X = 160;
+static const int SETTINGS_HEADER_W = 38;
+static_assert(SETTINGS_HEADER_X >= TOUCH_HOP_X + TOUCH_HOP_W &&
+              SETTINGS_HEADER_X + SETTINGS_HEADER_W <= SD_ICON_X,
+              "Settings gear must not overlap existing touch controls");
 
 // ============================================================
 // UI colors - RGB565 / TFT_eSPI colors

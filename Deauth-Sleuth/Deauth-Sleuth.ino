@@ -46,10 +46,11 @@
 #include <SPI.h>
 #include <SD.h>
 #include <TFT_eSPI.h>
+#include <Preferences.h>
 #include <ATOMNFT_TFT.h>  // ATOMNFT ESP32 UI Kit v0.4.0
 #include "config.h"
 #include "FooterToast.h"
-#include "MonitorMenu.h"
+#include "DisplaySettingsPage.h"
 
 // ============================================================
 // Sprites
@@ -362,11 +363,14 @@ uint32_t lastDeauthToastMs = 0;
 uint32_t lastTwinToastMs = 0;
 
 // ============================================================
-// Navigation menu (right-hand panel only)
+// Display settings and saved preferences (UI thread only)
 // ============================================================
-MonitorMenu monitorMenu(tft);
+DisplayPreferences liveDisplay;
+DisplayPalette livePalette = displayPalette(0);
+DisplaySettingsPage settingsPage(tft);
 bool statsPanelDirty = true;
 uint32_t lastDrawnHeaderDeauthPackets = 0xFFFFFFFF;
+uint8_t appliedBrightness = 255;
 
 // ============================================================
 // Touch debounce
@@ -1199,7 +1203,7 @@ bool writeEvilTwinEventToSD(const EvilTwinLogEvent &evt) {
 // ============================================================
 void showUiToast(ATOMNFT::ToastKind kind, const char* message) {
   if (!footerToast.isReady()) return;
-  if (!footerToast.push(kind, message, TOAST_HOLD_MS)) {
+  if (!footerToast.push(kind, message, liveDisplay.holdMilliseconds(TOAST_HOLD_MS))) {
     Serial.println("[UI] Toast queue full");
   }
 }
@@ -1346,10 +1350,10 @@ void initPacketGraph() {
   packetGraph.style.autoScale = false;
   packetGraph.style.minimum = 0;
   packetGraph.style.maximum = 100;
-  packetGraph.style.smoothScroll = true;
-  packetGraph.style.background = COL_GRAPH_BG;
-  packetGraph.style.grid = COL_GRID;
-  packetGraph.style.trace = COL_ACCENT;
+  packetGraph.style.smoothScroll = liveDisplay.smoothGraph;
+  packetGraph.style.background = livePalette.graph;
+  packetGraph.style.grid = livePalette.grid;
+  packetGraph.style.trace = livePalette.trace;
   packetGraph.style.text = COL_TEXT;
 
   // Preserve the existing panel title and detective/status artwork.
@@ -1461,68 +1465,123 @@ void handleStateTimeout() {
 }
 
 // ============================================================
-// Menu navigation and monitor restoration
+// Display settings helpers (no changes to monitoring or logging)
 // ============================================================
-void restoreMonitorPanels() {
-  monitorMenu.end();
-  tft.fillRect(NAV_X, NAV_Y, NAV_W, NAV_BOTTOM - NAV_Y, COL_BG);
-  drawStaticGraphPanel();
-  drawStaticStatsPanel();
-  // No model reset: graph samples and counters keep accumulating off-screen.
+void applyBacklight(const DisplayPreferences& preferences) {
+  if (appliedBrightness == preferences.brightness) return;
+  const unsigned duty = (preferences.brightnessPercent() * 255U + 50U) / 100U;
+  // The existing RGB LED uses analogWrite separately; the CYD backlight
+  // pin has its own PWM allocation. A 25% floor keeps controls visible.
+  analogWrite(TFT_BL, TFT_BACKLIGHT_ON == HIGH ? duty : 255U - duty);
+  appliedBrightness = preferences.brightness;
+}
+
+void applyGraphAppearance() {
+  packetGraph.style.smoothScroll = liveDisplay.smoothGraph;
+  packetGraph.style.background = livePalette.graph;
+  packetGraph.style.grid = livePalette.grid;
+  packetGraph.style.trace = livePalette.trace;
   packetGraph.invalidate();
-  for (int i = 0; i < GRAPH_POINTS; i++) lastDrawnGraphData[i] = 255;
+}
+
+void loadDisplaySettings() {
+  liveDisplay = DisplayPreferences();
+  if (SETTINGS_ENABLED) {
+    Preferences storage;
+    if (storage.begin("sleuth-display", false)) {
+      liveDisplay = DisplayPreferences::decode(
+        storage.getUInt("prefs", liveDisplay.encode()));
+      storage.end();
+    } else {
+      Serial.println("[UI] Display preferences unavailable; using defaults");
+    }
+  }
+  livePalette = displayPalette(liveDisplay.theme);
+  tft.setRotation(liveDisplay.tftRotation());
+  applyBacklight(liveDisplay);
+  applyGraphAppearance();
+}
+
+bool persistDisplaySettings(const DisplayPreferences& next) {
+  if (next.encode() == liveDisplay.encode()) return true;
+  Preferences storage;
+  if (!storage.begin("sleuth-display", false)) return false;
+  const bool ok = storage.putUInt("prefs", next.encode()) == sizeof(uint32_t);
+  storage.end();
+  return ok;
+}
+
+void invalidateMonitorDrawing() {
+  // Force a clean repaint; retain all existing graph samples and counters.
+  lastDrawnState = (ScannerVisualState)255;
+  lastDrawnChannel = 255;
+  lastDrawnScanMode = (ScanMode)255;
+  lastDrawnEvilTwinState = (EvilTwinState)255;
+  lastDrawnShowingTwinStatus = false;
   statsPanelDirty = true;
-  monitorMenu.drawHeaderButton();
+  for (int i = 0; i < GRAPH_POINTS; i++) lastDrawnGraphData[i] = 255;
+  packetGraph.invalidate();
 }
 
-void handleMenuSelection(int index) {
-  switch (index) {
-    case 0:
-      restoreMonitorPanels();
-      break;
-    case 1:
-      monitorMenu.showInfo(packetGraphReady, footerToast.isReady(),
-                           (unsigned)ESP.getFreeHeap());
-      break;
-    case 2:
-      if (footerToast.isReady()) {
-        showUiToast(ATOMNFT::ToastKind::Info, "Toast preview");
-      } else {
-        // If the footer widget is disabled, explain its status on the info page.
-        monitorMenu.showInfo(packetGraphReady, false, (unsigned)ESP.getFreeHeap());
-      }
-      break;
-    case 3:
-      monitorMenu.toggleAnimation();
-      break;
-  }
+void closeDisplaySettings() {
+  settingsPage.end(millis());
+  applyBacklight(liveDisplay);
+  drawStaticUI();
+  invalidateMonitorDrawing();
 }
 
-void toggleMonitorMenu() {
-  if (!NAV_ENABLED) return;
-  if (monitorMenu.active()) {
-    restoreMonitorPanels();
-  } else if (monitorMenu.begin(handleMenuSelection)) {
-    monitorMenu.drawHeaderButton();
-    Serial.printf("[UI] Navigation menu: %s | %u pixel bytes\n",
-                  monitorMenu.usesSprite() ? "RGB565 row buffer" : "direct",
-                  (unsigned)monitorMenu.bufferBytes());
-  } else {
-    Serial.println("[UI] Menu geometry invalid; returning to monitor");
-    restoreMonitorPanels();
+void saveDisplaySettings() {
+  const DisplayPreferences next = settingsPage.values();
+  const bool flip = next.rotation != liveDisplay.rotation;
+  // Rotation moves the physical footer too. Preserve an active or queued
+  // toast rather than erasing it; the user can dismiss it and tap SAVE again.
+  if (flip && footerToast.ownsFooter()) {
+    settingsPage.setStatus("Dismiss toast");
+    return;
   }
+  if (!persistDisplaySettings(next)) {
+    settingsPage.setStatus("Save failed");
+    Serial.println("[UI] Could not save display preferences");
+    return;
+  }
+  liveDisplay = next;
+  livePalette = displayPalette(liveDisplay.theme);
+  if (flip) {
+    tft.setRotation(liveDisplay.tftRotation());
+    tft.fillScreen(COL_BG);
+  }
+  applyGraphAppearance();
+  closeDisplaySettings();
+  showUiToast(ATOMNFT::ToastKind::Success, "Display settings saved");
 }
 
 void handleTouch() {
   uint16_t rawTx = 0, rawTy = 0;
   bool touched = tft.getTouch(&rawTx, &rawTy);
 
-  int tx = constrain((SCREEN_W - 1) - (int)rawTx, 0, SCREEN_W - 1);
-  int ty = constrain((int)rawTy, 0, SCREEN_H - 1);
-  // Only gestures that started in the list are forwarded to the menu.
-  // Release/drag handling must run even on frames without a new press.
-  if (monitorMenu.active() && (lastTouchState || !touched)) {
-    monitorMenu.continueTouch(touched, tx, ty);
+  int tx = 0, ty = 0;
+  mapDisplayTouch(liveDisplay.rotation != 0, rawTx, rawTy,
+                  SCREEN_W, SCREEN_H, tx, ty);
+
+  // Settings own their touch screen. No dashboard control can be activated
+  // by settings touches, including when the original SD footer is hidden.
+  if (settingsPage.active()) {
+    if (lastTouchState || !touched)
+      settingsPage.continueTouch(touched, tx, ty, millis());
+    if (touched && !lastTouchState && millis() - lastTouchToggleMs > touchDebounceMs) {
+      lastTouchToggleMs = millis();
+      if (!footerToast.consumeTouch(tx, ty, millis())) {
+        const DisplaySettingsPage::Action action = settingsPage.press(tx, ty, millis());
+        if (action == DisplaySettingsPage::Changed)
+          applyBacklight(settingsPage.values());  // immediate brightness preview
+        else if (action == DisplaySettingsPage::Save)
+          saveDisplaySettings();
+        else if (action == DisplaySettingsPage::Cancel)
+          closeDisplaySettings();
+      }
+    }
+    lastTouchState = touched;
+    return;
   }
 
   if (touched && !lastTouchState) {
@@ -1538,26 +1597,10 @@ void handleTouch() {
         toggleSdLoggingFromUi();
         lastTouchToggleMs = millis();
       }
-      else if (NAV_ENABLED && isPointInRect(tx, ty, NAV_HEADER_X, 0, NAV_HEADER_W, HEADER_H)) {
-        toggleMonitorMenu();
+      else if (SETTINGS_ENABLED &&
+               isPointInRect(tx, ty, SETTINGS_HEADER_X, 0, SETTINGS_HEADER_W, HEADER_H)) {
+        settingsPage.begin(liveDisplay, millis());
         lastTouchToggleMs = millis();
-      }
-      else if (monitorMenu.active() &&
-               isPointInRect(tx, ty, NAV_X, NAV_Y, NAV_W, NAV_BOTTOM - NAV_Y)) {
-        // Rows select on release; the separate actions prevent accidental activation.
-        if (monitorMenu.startRowTouch(tx, ty)) {
-          lastTouchToggleMs = millis();
-        } else {
-          const MonitorMenu::Action action = monitorMenu.actionAt(tx, ty);
-          if (action == MonitorMenu::Open) {
-            if (monitorMenu.showingInfo()) monitorMenu.returnToMenu();
-            else monitorMenu.activate();
-            lastTouchToggleMs = millis();
-          } else if (action == MonitorMenu::Back) {
-            restoreMonitorPanels();
-            lastTouchToggleMs = millis();
-          }
-        }
       }
       else if (isPointInRect(tx, ty, TOUCH_MODE_X, TOUCH_MODE_Y, TOUCH_MODE_W, TOUCH_MODE_H)) {
         scanMode = (scanMode == MODE_AUTO_SCAN) ? MODE_MANUAL_SCAN : MODE_AUTO_SCAN;
@@ -1598,51 +1641,55 @@ void handleTouch() {
 // Static drawing
 // ============================================================
 void drawStaticHeaderBox() {
-  tft.fillRect(0, 0, SCREEN_W, HEADER_H, COL_PANEL2);
-  tft.drawFastHLine(0, HEADER_H - 1, SCREEN_W, COL_BORDER);
+  tft.fillRect(0, 0, SCREEN_W, HEADER_H, livePalette.header);
+  tft.drawFastHLine(0, HEADER_H - 1, SCREEN_W, livePalette.border);
 }
 
 void drawStaticSpritePanel() {
-  tft.fillRoundRect(SPRITE_PANEL_X, SPRITE_PANEL_Y, SPRITE_PANEL_W, SPRITE_PANEL_H, 8, COL_PANEL);
-  tft.drawRoundRect(SPRITE_PANEL_X, SPRITE_PANEL_Y, SPRITE_PANEL_W, SPRITE_PANEL_H, 8, COL_BORDER);
+  tft.fillRoundRect(SPRITE_PANEL_X, SPRITE_PANEL_Y, SPRITE_PANEL_W, SPRITE_PANEL_H, 8, livePalette.panel);
+  tft.drawRoundRect(SPRITE_PANEL_X, SPRITE_PANEL_Y, SPRITE_PANEL_W, SPRITE_PANEL_H, 8, livePalette.border);
 }
 
 void drawStaticSpriteInfoPanel() {
-  tft.fillRoundRect(SPRITE_INFO_X, SPRITE_INFO_Y, SPRITE_INFO_W, SPRITE_INFO_H, 8, COL_PANEL);
-  tft.drawRoundRect(SPRITE_INFO_X, SPRITE_INFO_Y, SPRITE_INFO_W, SPRITE_INFO_H, 8, COL_BORDER);
+  tft.fillRoundRect(SPRITE_INFO_X, SPRITE_INFO_Y, SPRITE_INFO_W, SPRITE_INFO_H, 8, livePalette.panel);
+  tft.drawRoundRect(SPRITE_INFO_X, SPRITE_INFO_Y, SPRITE_INFO_W, SPRITE_INFO_H, 8, livePalette.border);
 }
 
 void drawStaticGraphPanel() {
-  tft.fillRoundRect(GRAPH_X, GRAPH_Y, GRAPH_W, GRAPH_H, 8, COL_GRAPH_BG);
-  tft.drawRoundRect(GRAPH_X, GRAPH_Y, GRAPH_W, GRAPH_H, 8, COL_BORDER);
+  tft.fillRoundRect(GRAPH_X, GRAPH_Y, GRAPH_W, GRAPH_H, 8, livePalette.graph);
+  tft.drawRoundRect(GRAPH_X, GRAPH_Y, GRAPH_W, GRAPH_H, 8, livePalette.border);
 
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(COL_TEXT, COL_GRAPH_BG);
+  tft.setTextColor(COL_TEXT, livePalette.graph);
   tft.drawString("Packet Activity (index)", GRAPH_X + 8, GRAPH_Y + 5);
 
   for (int i = 0; i < 4; i++) {
     int gy = GRAPH_PLOT_Y + (i * GRAPH_PLOT_H / 4);
-    tft.drawFastHLine(GRAPH_PLOT_X, gy, GRAPH_PLOT_W, COL_GRID);
+    tft.drawFastHLine(GRAPH_PLOT_X, gy, GRAPH_PLOT_W, livePalette.grid);
   }
 }
 
 void drawStaticStatsPanel() {
-  tft.fillRoundRect(STATS_X, STATS_Y, STATS_W, STATS_H, 8, COL_PANEL);
-  tft.drawRoundRect(STATS_X, STATS_Y, STATS_W, STATS_H, 8, COL_BORDER);
+  tft.fillRoundRect(STATS_X, STATS_Y, STATS_W, STATS_H, 8, livePalette.panel);
+  tft.drawRoundRect(STATS_X, STATS_Y, STATS_W, STATS_H, 8, livePalette.border);
 }
 
 void drawStaticTouchButtonFrame() {
-  tft.drawRoundRect(TOUCH_SD_X, TOUCH_SD_Y, TOUCH_SD_W, TOUCH_SD_H, 8, COL_BORDER);
+  tft.drawRoundRect(TOUCH_SD_X, TOUCH_SD_Y, TOUCH_SD_W, TOUCH_SD_H, 8, livePalette.border);
 }
 
 void drawStaticUI() {
-  tft.fillScreen(COL_BG);
+  // The footer remains untouched while an active toast owns it.
+  tft.fillRect(0, 0, SCREEN_W, TOAST_TOP, COL_BG);
   drawStaticHeaderBox();
   drawStaticSpritePanel();
   drawStaticSpriteInfoPanel();
   drawStaticGraphPanel();
   drawStaticStatsPanel();
-  drawStaticTouchButtonFrame();
+  if (!footerToast.ownsFooter()) {
+    tft.fillRect(0, TOAST_TOP, SCREEN_W, SCREEN_H - TOAST_TOP, COL_BG);
+    drawStaticTouchButtonFrame();
+  }
 }
 
 // ============================================================
@@ -1668,22 +1715,22 @@ void updateHeader() {
     return;
   }
 
-  tft.fillRect(1, 1, SCREEN_W - 2, HEADER_H - 2, COL_PANEL2);
+  tft.fillRect(1, 1, SCREEN_W - 2, HEADER_H - 2, livePalette.header);
 
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor((scanMode == MODE_MANUAL_SCAN) ? COL_LOG : COL_TEXT, COL_PANEL2);
+  tft.setTextColor((scanMode == MODE_MANUAL_SCAN) ? COL_LOG : COL_TEXT, livePalette.header);
   tft.drawString("CH " + String(currentChannel), 8, 6);
 
-  tft.setTextColor((scanMode == MODE_AUTO_SCAN) ? COL_TEXT : COL_DIM, COL_PANEL2);
+  tft.setTextColor((scanMode == MODE_AUTO_SCAN) ? COL_TEXT : COL_DIM, livePalette.header);
   tft.drawString("Hop " + String(hopIntervalMs) + "ms", 58, 6);
 
   drawSdHeaderIcon();
 
-  tft.setTextColor(COL_TEXT, COL_PANEL2);
+  tft.setTextColor(COL_TEXT, livePalette.header);
   tft.setTextDatum(TR_DATUM);
   tft.drawString("Deauth " + String(deauthPacketsUi), SCREEN_W - 8, 6);
   tft.setTextDatum(TL_DATUM);
-  monitorMenu.drawHeaderButton();
+  settingsPage.drawGear(livePalette);
 
   lastDrawnChannel = currentChannel;
   lastDrawnSdLoggingEnabled = sdLoggingEnabled;
@@ -1695,8 +1742,8 @@ void updateHeader() {
 void updateSpritePanel() {
   if (currentState == lastDrawnState) return;
 
-  tft.fillRoundRect(SPRITE_PANEL_X + 1, SPRITE_PANEL_Y + 1, SPRITE_PANEL_W - 2, SPRITE_PANEL_H - 2, 7, COL_PANEL);
-  tft.drawRoundRect(SPRITE_PANEL_X, SPRITE_PANEL_Y, SPRITE_PANEL_W, SPRITE_PANEL_H, 8, COL_BORDER);
+  tft.fillRoundRect(SPRITE_PANEL_X + 1, SPRITE_PANEL_Y + 1, SPRITE_PANEL_W - 2, SPRITE_PANEL_H - 2, 7, livePalette.panel);
+  tft.drawRoundRect(SPRITE_PANEL_X, SPRITE_PANEL_Y, SPRITE_PANEL_W, SPRITE_PANEL_H, 8, livePalette.border);
 
   switch (currentState) {
     case STATE_SCANNING:
@@ -1728,17 +1775,17 @@ void updateSpriteInfoPanel() {
     return;
   }
 
-  tft.fillRoundRect(SPRITE_INFO_X + 1, SPRITE_INFO_Y + 1, SPRITE_INFO_W - 2, SPRITE_INFO_H - 2, 7, COL_PANEL);
-  tft.drawRoundRect(SPRITE_INFO_X, SPRITE_INFO_Y, SPRITE_INFO_W, SPRITE_INFO_H, 8, COL_BORDER);
+  tft.fillRoundRect(SPRITE_INFO_X + 1, SPRITE_INFO_Y + 1, SPRITE_INFO_W - 2, SPRITE_INFO_H - 2, 7, livePalette.panel);
+  tft.drawRoundRect(SPRITE_INFO_X, SPRITE_INFO_Y, SPRITE_INFO_W, SPRITE_INFO_H, 8, livePalette.border);
 
   tft.setTextDatum(TL_DATUM);
 
   if (showTwinStatus) {
-    tft.setTextColor(evilTwinStatusColor(), COL_PANEL);
+    tft.setTextColor(evilTwinStatusColor(), livePalette.panel);
     tft.drawString("Evil-Twin:", SPRITE_INFO_X + 6, SPRITE_INFO_Y + 6);
     tft.drawString(evilTwinLabel(), SPRITE_INFO_X + 6, SPRITE_INFO_Y + 22);
   } else {
-    tft.setTextColor(COL_TEXT, COL_PANEL);
+    tft.setTextColor(COL_TEXT, livePalette.panel);
     tft.drawString("State:", SPRITE_INFO_X + 6, SPRITE_INFO_Y + 6);
     tft.drawString(stateLabel(), SPRITE_INFO_X + 6, SPRITE_INFO_Y + 22);
   }
@@ -1765,11 +1812,11 @@ void updateGraphPanel() {
   }
   if (!changed) return;
 
-  tft.fillRect(GRAPH_PLOT_X, GRAPH_PLOT_Y, GRAPH_PLOT_W, GRAPH_PLOT_H, COL_GRAPH_BG);
+  tft.fillRect(GRAPH_PLOT_X, GRAPH_PLOT_Y, GRAPH_PLOT_W, GRAPH_PLOT_H, livePalette.graph);
 
   for (int i = 0; i < 4; i++) {
     int gy = GRAPH_PLOT_Y + (i * GRAPH_PLOT_H / 4);
-    tft.drawFastHLine(GRAPH_PLOT_X, gy, GRAPH_PLOT_W, COL_GRID);
+    tft.drawFastHLine(GRAPH_PLOT_X, gy, GRAPH_PLOT_W, livePalette.grid);
   }
 
   int barW = GRAPH_PLOT_W / GRAPH_POINTS;
@@ -1782,7 +1829,7 @@ void updateGraphPanel() {
     int h = map(graphData[i], 0, 100, 0, GRAPH_PLOT_H - 2);
     int bx = startX + (i * barW);
     int by = GRAPH_PLOT_Y + GRAPH_PLOT_H - h;
-    tft.fillRect(bx, by, barW, h, COL_ACCENT);
+    tft.fillRect(bx, by, barW, h, livePalette.trace);
     lastDrawnGraphData[i] = graphData[i];
   }
 }
@@ -1796,11 +1843,11 @@ void updateStatsPanel() {
     return;
   }
 
-  tft.fillRoundRect(STATS_X + 1, STATS_Y + 1, STATS_W - 2, STATS_H - 2, 7, COL_PANEL);
-  tft.drawRoundRect(STATS_X, STATS_Y, STATS_W, STATS_H, 8, COL_BORDER);
+  tft.fillRoundRect(STATS_X + 1, STATS_Y + 1, STATS_W - 2, STATS_H - 2, 7, livePalette.panel);
+  tft.drawRoundRect(STATS_X, STATS_Y, STATS_W, STATS_H, 8, livePalette.border);
 
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(COL_TEXT, COL_PANEL);
+  tft.setTextColor(COL_TEXT, livePalette.panel);
   tft.drawString("Packets: " + String(totalPacketsUi), STATS_X + 8, STATS_Y + 6);
   tft.drawString("Burst: " + String(lastActivityBurst), STATS_X + 8, STATS_Y + 21);
   tft.drawString("Deauth: " + String(deauthPacketsUi), STATS_X + 96, STATS_Y + 21);
@@ -1831,7 +1878,7 @@ void updateTouchButton() {
   }
 
   tft.fillRoundRect(TOUCH_SD_X + 1, TOUCH_SD_Y + 1, TOUCH_SD_W - 2, TOUCH_SD_H - 2, 8, fill);
-  tft.drawRoundRect(TOUCH_SD_X, TOUCH_SD_Y, TOUCH_SD_W, TOUCH_SD_H, 8, COL_BORDER);
+  tft.drawRoundRect(TOUCH_SD_X, TOUCH_SD_Y, TOUCH_SD_W, TOUCH_SD_H, 8, livePalette.border);
 
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, fill);
@@ -1839,21 +1886,25 @@ void updateTouchButton() {
 }
 
 void updateDynamicUI() {
-  updateHeader();
-  updateSpritePanel();
-  updateSpriteInfoPanel();
-  if (monitorMenu.active()) {
-    monitorMenu.update();
+  if (settingsPage.active()) {
+    settingsPage.update(millis());
   } else {
+    updateHeader();
+    updateSpritePanel();
+    updateSpriteInfoPanel();
     updateGraphPanel();
     updateStatsPanel();
   }
 
-  // Exactly one owner draws the footer: the toast while active/queued,
-  // or the unchanged SD button once all toast animations have finished.
+  // Shared footer: toasts take priority on both views. When no toast owns
+  // the strip, the current page restores its own footer controls.
   updateToastStatus();
   footerToast.update(millis());
-  if (!footerToast.ownsFooter()) {
+  if (footerToast.ownsFooter()) {
+    if (settingsPage.active()) settingsPage.invalidateFooter();
+  } else if (settingsPage.active()) {
+    settingsPage.drawFooter();
+  } else {
     updateTouchButton();
   }
 }
@@ -1888,7 +1939,7 @@ void setup() {
   setLedMode(LED_MODE_SCAN);
 
   tft.init();
-  tft.setRotation(1);
+  loadDisplaySettings();
   tft.fillScreen(TFT_BLACK);
   delay(100);
 
