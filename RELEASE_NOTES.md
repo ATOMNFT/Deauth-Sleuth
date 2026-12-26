@@ -11,4 +11,4 @@ Deauth Sleuth now uses the ATOMNFT ESP32 UI Kit v0.4.0 with a more customizable 
 
 Maintainer-reported hardware tests for the new features passed. See [CHANGELOG.md](CHANGELOG.md) and [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
-**Distribution:** This is a source update. The existing web flasher still installs v1.1; v1.2.0 binaries are not included. Compile the source with the pinned dependencies in the README.
+**Distribution:** The web flasher includes maintainer-built v1.2.0 merged images for CYD (ILI9341) and CYD2USB (ST7789). Binary integrity has been verified; physical web-flash validation of the merged images is not yet reported. Source builds use the pinned dependencies in the README.

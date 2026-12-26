@@ -11,12 +11,12 @@
 
 # 🔎 Deauth Sleuth v1.2.0
 
-> **Source version: v1.2.0 — UI & System Customization.** The original detective and splash artwork and existing monitoring features are preserved. The bundled web flasher still installs the previously available **v1.1** binaries; the new source version is built in Arduino IDE. See the [changelog](CHANGELOG.md) and [known limitations](KNOWN_LIMITATIONS.md).
+> **Version: v1.2.0 — UI & System Customization.** The original detective and splash artwork and existing monitoring features are preserved. The web flasher includes v1.2.0 firmware for both CYD display variants. See the [changelog](CHANGELOG.md) and [known limitations](KNOWN_LIMITATIONS.md).
 
 ![Deauth Sleuth header](Images/header-image.png)
 
 Deauth Sleuth is a touchscreen ESP32 Wi-Fi monitoring project for the **ESP32-2432S028R**. It watches nearby 802.11 traffic in promiscuous mode, highlights **deauthentication / disassociation activity**, monitors for possible **Evil Twin** behavior, and shows live status on the built-in TFT with custom graphics and touch controls. <br>
-Source-build instructions and the legacy web flasher are linked below.
+Source-build instructions and the web flasher are linked below.
 
 # 🏗️ Project Images
 
@@ -183,9 +183,9 @@ Use ESP32 Arduino core **2.0.10**, **TFT_eSPI 2.5.43**, and [**ATOMNFT ESP32 UI 
 
 Once the board and port are selected, compile and upload normally.
 
-## Legacy Web Flasher (v1.1)
+## Web Flasher (v1.2.0)
 
-**The web flasher currently installs v1.1, not v1.2.0.** Its bundled binaries and manifests are unchanged. For v1.2.0, use the source-build instructions above. <br>
+Choose **CYD Micro-USB (ILI9341)** or **CYD2USB (ST7789)** to install the matching v1.2.0 build. Both merged images have been checked for binary integrity. Confirm the selected image on your hardware; physical web-flash testing of the merged images has not yet been reported. <br>
 <a href="https://atomnft.github.io/Deauth-Sleuth/flash0.html" target="_blank" rel="noopener noreferrer">
   <img src="Images/flash-button.png" alt="Flash Now" width="420" height="140">
 </a>

@@ -23,8 +23,8 @@
 - Both CYD display configurations passed the development Arduino compilation matrix; final source compilation is checked by GitHub Actions.
 
 ### Distribution
-- v1.2.0 is the source version. No v1.2.0 prebuilt firmware binary is included in these changes.
-- The existing online flasher and bundled firmware remain v1.1; the README distinguishes the two.
+- Included maintainer-built v1.2.0 merged firmware images for CYD (ILI9341) and CYD2USB (ST7789), with verified byte integrity.
+- Updated the web flasher and manifests to select the matching v1.2.0 image; physical web-flash validation of the merged images is not yet reported.
 - See [known limitations](KNOWN_LIMITATIONS.md).
 
 ## v1.1

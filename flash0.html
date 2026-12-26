@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Deauth Sleuth • Web Flasher</title>
-  <meta name="description" content="Futuristic glass-style web flasher page for the Deauth Sleuth ESP32 touchscreen Wi-Fi monitoring firmware." />
+  <title>Deauth Sleuth v1.2.0 • Web Flasher</title>
+  <meta name="description" content="Install Deauth Sleuth v1.2.0 on the ESP32-2432S028R CYD or CYD2USB touchscreen Wi-Fi monitor." />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
   <script type="module" src="https://unpkg.com/esp-web-tools@8.0.1/dist/web/install-button.js?module"></script>
@@ -485,6 +485,10 @@
         grid-template-columns: 1fr;
       }
 
+      select {
+        width: calc(100% - 8px);
+      }
+
       .button-wrap {
         min-width: unset;
         justify-content: stretch;
@@ -514,7 +518,7 @@
       </div>
       <div class="status-pill">
         <span class="status-dot"></span>
-        V1.1: Fully Functional
+        v1.2.0 — UI &amp; System Customization
       </div>
     </div>
 
@@ -527,10 +531,14 @@
           It watches nearby 802.11 traffic in promiscuous mode, highlights deauthentication and
           disassociation activity, monitors for possible Evil Twin behavior, and presents live
           status with touch controls, alert visuals, SD logging, and RGB LED feedback.
+          Version 1.2.0 adds a smooth activity graph, toast notifications, customizable display
+          and system settings, and a device information screen.
         </p>
         <div class="accent-row">
           <div class="chip violet">Deauth / disassoc / Evil Twin detection + SD CSV logging</div>
           <div class="chip green">Auto + manual scan modes</div>
+          <div class="chip violet">Themes, rotation &amp; display settings</div>
+          <div class="chip green">Toast notifications &amp; storage gauge</div>
         </div>
       </div>
 
@@ -541,7 +549,7 @@
         </div>
         <div class="metric green">
           <label>Framework</label>
-          <strong>Arduino + TFT_eSPI</strong>
+          <strong>Arduino + TFT_eSPI + ESP32 UI Kit v0.4.0</strong>
         </div>
         <div class="metric red">
           <label>Core features</label>
@@ -552,7 +560,8 @@
 
     <section class="glass-card installer">
       <div class="section-title">
-        <h3>Deauth Sleuth firmware</h3>
+        <h3>Deauth Sleuth v1.2.0 firmware</h3>
+        <span>Choose the build matching your display.</span>
       </div>
 
       <div class="installer-grid">
@@ -560,8 +569,8 @@
           <label for="device-select">Firmware package</label>
           <select id="device-select">
             <option value="" selected disabled>Choose Deauth Sleuth build</option>
-            <option value="cyd">Deauth Sleuth-CYD</option>
-            <option value="cyd2usb">Deauth Sleuth-CYD2USB</option>
+            <option value="cyd">CYD Micro-USB (ILI9341)</option>
+            <option value="cyd2usb">CYD2USB (ST7789)</option>
           </select>
         </div>
 
@@ -573,7 +582,7 @@
       <div class="note-row">
         <div class="note">
           <strong>USB setup</strong>
-          <p>Use a data-capable USB cable and close Arduino IDE, serial monitors, or any app already holding the COM port before using the web flasher.</p>
+          <p>Use a data-capable USB cable and close Arduino IDE, serial monitors, or any app already holding the COM port before using the web flasher. An erase during flashing may restore saved display and system preferences to defaults.</p>
         </div>
         <div class="note">
           <strong>Browser support</strong>
@@ -586,6 +595,7 @@
     <section class="glass-card screenshots">
       <div class="section-title">
         <h3>Project screens</h3>
+        <span>Original dashboard and artwork; new settings screens are not pictured.</span>
       </div>
 
       <div class="shot-grid">
@@ -627,8 +637,8 @@
     const visitorCounter = document.getElementById('visitor-counter');
 
     const manifests = {
-      cyd: 'https://raw.githubusercontent.com/ATOMNFT/Deauth-Sleuth/main/web/manifest_Deauth_Sleuth-CYD.json?v=2',
-      cyd2usb: 'https://raw.githubusercontent.com/ATOMNFT/Deauth-Sleuth/main/web/manifest_Deauth_Sleuth-CYD2USB.json?v=2'
+      cyd: new URL('web/manifest_Deauth_Sleuth-CYD.json?v=1.2.0', document.baseURI).href,
+      cyd2usb: new URL('web/manifest_Deauth_Sleuth-CYD2USB.json?v=1.2.0', document.baseURI).href
     };
 
     select.addEventListener('change', (event) => {

@@ -4,7 +4,7 @@
 - The target is the ESP32-2432S028R family. Both ILI9341 CYD and ST7789 CYD2USB configurations are compiled by CI with Arduino ESP32 core 2.0.10, TFT_eSPI 2.5.43 and ATOMNFT ESP32 UI Kit v0.4.0. Other boards, core/library versions and touch wiring are not validated here.
 - Hardware results are maintainer-reported. Successful compilation does not by itself prove hardware behavior on every board variant.
 - Rotation is limited to the original and 180-degree landscape orientations. Portrait layouts and other touch calibrations are not supported by these settings.
-- The existing web flasher and bundled binaries are v1.1, not v1.2.0. No new binary is supplied by this source update.
+- The bundled v1.2.0 merged images have passed binary integrity checks. Physical web-flash validation of the merged images is not yet reported. Select the build matching your display controller.
 
 ## Display and resources
 - The graph shows a normalized activity index, not throughput or channel utilization.

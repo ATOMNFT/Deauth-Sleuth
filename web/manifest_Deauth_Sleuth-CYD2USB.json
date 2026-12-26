@@ -1,12 +1,13 @@
 {
   "name": "Deauth_Sleuth-CYD2USB",
+  "version": "1.2.0",
   "builds": [
     {
       "chipFamily": "ESP32",
       "improv": false,
       "parts": [
         {
-          "path": "Deauth_Sleuth-CYD2USB.bin",
+          "path": "Deauth_Sleuth-CYD2USB.bin?v=1.2.0",
           "offset": 0
         }
       ]
