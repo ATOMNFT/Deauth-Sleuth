@@ -1,6 +1,6 @@
 /*
   ============================================================
-  Deauth Sleuth v1.1
+  Deauth Sleuth v1.2.0-dev
   Board: ESP32-2432S028R
   Framework: Arduino / ESP32 core 2.0.10
   Display: 320x240 TFT using TFT_eSPI
@@ -20,7 +20,8 @@
   - Manual channel selection from the CH area
   - Adjustable channel-hop presets in Auto Scan mode
   - Splash screen and custom packet/status artwork
-  - Live packet graph and session statistics
+  - ESP32 UI Kit scrolling activity graph with classic graph fallback
+  - Live packet activity and session statistics
   - SD card status icons with on-screen logging toggle
   - Expanded CSV logging for deauth/disassoc events
   - Passive Evil Twin monitoring for duplicate SSID anomalies
@@ -44,6 +45,7 @@
 #include <SPI.h>
 #include <SD.h>
 #include <TFT_eSPI.h>
+#include <ATOMNFT_TFT.h>  // ATOMNFT ESP32 UI Kit v0.4.0
 #include "config.h"
 
 // ============================================================
@@ -323,6 +325,11 @@ uint8_t graphData[GRAPH_POINTS];
 uint8_t lastDrawnGraphData[GRAPH_POINTS];
 unsigned long lastGraphSampleMs = 0;
 unsigned long graphSampleIntervalMs = 180;
+
+// UI Kit graph owns only the existing activity plot area, not the detective artwork.
+// Keep the classic graph data/renderer available if the sprite cannot be allocated.
+ATOMNFT::TFT::ScrollingGraph packetGraph(tft);
+bool packetGraphReady = false;
 
 // ============================================================
 // Touch debounce
@@ -1215,6 +1222,40 @@ void hopChannelIfNeeded() {
   }
 }
 
+// ============================================================
+// UI Kit graph initialization (UI thread, after Wi-Fi setup)
+// ============================================================
+void initPacketGraph() {
+  if (!GRAPH_USE_UI_KIT) {
+    Serial.println("[UI] Classic activity graph selected");
+    return;
+  }
+
+  // Match the existing 180 ms acquisition cadence and 0-100 activity index.
+  packetGraph.style.sampleMs = graphSampleIntervalMs;
+  packetGraph.style.frameMs = GRAPH_FRAME_INTERVAL_MS;
+  packetGraph.style.autoScale = false;
+  packetGraph.style.minimum = 0;
+  packetGraph.style.maximum = 100;
+  packetGraph.style.smoothScroll = true;
+  packetGraph.style.background = COL_GRAPH_BG;
+  packetGraph.style.grid = COL_GRID;
+  packetGraph.style.trace = COL_ACCENT;
+  packetGraph.style.text = COL_TEXT;
+
+  // Preserve the existing panel title and detective/status artwork.
+  packetGraphReady = packetGraph.begin(
+    GRAPH_PLOT_X, GRAPH_PLOT_Y, GRAPH_PLOT_W, GRAPH_PLOT_H
+  );
+
+  Serial.printf("[UI] Activity graph: %s | free heap: %u | largest block: %u\n",
+                packetGraphReady ? "UI Kit scrolling" : "classic fallback",
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+}
+
+// ============================================================
+// Graph sampling (one acquisition path for either renderer)
+// ============================================================
 void updateGraphIfNeeded() {
   unsigned long now = millis();
 
@@ -1229,7 +1270,11 @@ void updateGraphIfNeeded() {
 
     lastActivityBurst = burst;
     uint8_t scaled = map(constrain(burst, 0, 80), 0, 80, 0, 100);
-    pushGraphValue(scaled);
+    if (packetGraphReady) {
+      packetGraph.push(static_cast<float>(scaled));
+    } else {
+      pushGraphValue(scaled);
+    }
   }
 }
 
@@ -1378,7 +1423,7 @@ void drawStaticGraphPanel() {
 
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(COL_TEXT, COL_GRAPH_BG);
-  tft.drawString("Packet Activity", GRAPH_X + 8, GRAPH_Y + 5);
+  tft.drawString("Packet Activity (index)", GRAPH_X + 8, GRAPH_Y + 5);
 
   for (int i = 0; i < 4; i++) {
     int gy = GRAPH_PLOT_Y + (i * GRAPH_PLOT_H / 4);
@@ -1507,6 +1552,13 @@ void updateSpriteInfoPanel() {
 }
 
 void updateGraphPanel() {
+  // The widget handles interpolation and frame timing; no extra sampling here.
+  if (packetGraphReady) {
+    packetGraph.update();
+    return;
+  }
+
+  // Original bar graph: used when the UI Kit sprite is disabled or unavailable.
   bool changed = false;
   for (int i = 0; i < GRAPH_POINTS; i++) {
     if (graphData[i] != lastDrawnGraphData[i]) {
@@ -1673,6 +1725,9 @@ void setup() {
   updateDynamicUI();
 
   setupWifiSniffer();
+
+  // Allocate the graph after the radio and SD have reserved their memory.
+  initPacketGraph();
 }
 
 // ============================================================

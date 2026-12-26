@@ -108,6 +108,9 @@ static const int TOUCH_SD_W = 304;
 static const int TOUCH_SD_H = 34;
 
 // Graph plot area
+// UI Kit uses an 8-bit sprite. Set false to select the original bar graph.
+static const bool GRAPH_USE_UI_KIT = true;
+static const unsigned long GRAPH_FRAME_INTERVAL_MS = 33;
 static const int GRAPH_POINTS = 64;
 static const int GRAPH_PLOT_X = GRAPH_X + 4;
 static const int GRAPH_PLOT_Y = GRAPH_Y + 20;

@@ -11,6 +11,14 @@
 
 # 🔎 Deauth Sleuth v1.1
 
+> **Development branch (v1.2.0-dev):** The first UI Kit integration adds the smooth Scrolling Graph while preserving the original detective artwork, LED states, scan controls, detector behavior, and CSV formats. The stable v1.1 web flasher binaries have not changed.
+>
+> Install [ATOMNFT ESP32 UI Kit v0.4.0](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0) via Arduino IDE **Sketch → Include Library → Add .ZIP Library** before compiling this branch. Keep the existing ESP32 core 2.0.10, LOLIN D32 board, and the matching CYD TFT_eSPI setup. The development build is not yet hardware-validated.
+>
+> The graph uses the original normalized activity index (0–100, not channel utilization), existing 180 ms sampling cadence, and up to 120 visible samples. The 176 × 78 RGB332 sprite uses approximately 13,728 pixel bytes plus allocation overhead. It automatically falls back to the original bar graph if allocation fails; set `GRAPH_USE_UI_KIT = false` in `config.h` to select the classic graph manually. Serial Monitor at 115200 reports the selected renderer, free heap, and largest allocation block.
+>
+> **Graph hardware test:** Confirm the splash and detective artwork, touch controls, RGB LED and SD behavior are unchanged; watch the scrolling graph for several minutes; verify the counters remain responsive; confirm that the classic graph still works with the option disabled, then restore the option. Check both CYD display variants if available.
+
 ![Deauth Sleuth header](Images/header-image.png)
 
 Deauth Sleuth is a touchscreen ESP32 Wi-Fi monitoring project for the **ESP32-2432S028R**. It watches nearby 802.11 traffic in promiscuous mode, highlights **deauthentication / disassociation activity**, monitors for possible **Evil Twin** behavior, and shows live status on the built-in TFT with custom graphics and touch controls. <br>
