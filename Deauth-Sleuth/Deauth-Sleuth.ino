@@ -1,6 +1,6 @@
 /*
   ============================================================
-  Deauth Sleuth v1.2.0-dev
+  Deauth Sleuth v1.2.0
   Board: ESP32-2432S028R
   Framework: Arduino / ESP32 core 2.0.10
   Display: 320x240 TFT using TFT_eSPI
@@ -2037,7 +2037,7 @@ void setup() {
 
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString("Starting Deauth Sluth...", SCREEN_W / 2, SCREEN_H / 2 + 88);
+  tft.drawString("Starting Deauth Sleuth...", SCREEN_W / 2, SCREEN_H / 2 + 88);
   delay(400);
 
   initSDCard();

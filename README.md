@@ -6,39 +6,21 @@
 ![Touch](https://img.shields.io/badge/Touch-Enabled-16A34A?style=for-the-badge)
 ![Logging](https://img.shields.io/badge/Logging-SD%20CSV-15803D?style=for-the-badge)
 ![Evil Twin](https://img.shields.io/badge/Evil%20Twin-Detection-B22222?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-1.1-228B22?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-1.2.0-228B22?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-Working-22C55E?style=for-the-badge)
 
-# 🔎 Deauth Sleuth v1.1
+# 🔎 Deauth Sleuth v1.2.0
 
-> **Development branch (v1.2.0-dev):** The UI Kit integrations add the smooth Scrolling Graph, footer Toast Notifications, an Animated Toggle in the Display Settings page, and a Radial Gauge in Device Information while preserving the original detective artwork, LED states, scan controls, detector behavior, and CSV formats. The stable v1.1 web flasher binaries have not changed.
->
-> Install [ATOMNFT ESP32 UI Kit v0.4.0](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0) via Arduino IDE **Sketch → Include Library → Add .ZIP Library** before compiling this branch. Keep the existing ESP32 core 2.0.10, LOLIN D32 board, and the matching CYD TFT_eSPI setup. The graph and toast integrations passed maintainer-reported CYD hardware testing on December 26, 2026. The previous navigation menu also passed hardware tests but was replaced by the maintainer's preferred dedicated display settings screen; the updated Display Settings screen passed maintainer-reported hardware testing. System settings and Device Information hardware validation are pending.
->
-> The graph uses the original normalized activity index (0–100, not channel utilization), existing 180 ms sampling cadence, and up to 120 visible samples. The 176 × 78 RGB332 sprite uses approximately 13,728 pixel bytes plus allocation overhead. It automatically falls back to the original bar graph if allocation fails; set `GRAPH_USE_UI_KIT = false` in `config.h` to select the classic graph manually. Serial Monitor at 115200 reports the selected renderer, free heap, and largest allocation block.
->
-> **Footer toasts:** The original SD button is temporarily replaced by a sliding notification; tap a fully visible toast to dismiss it. The header SD icon is also a logging toggle, including while a toast occupies the footer. On the live monitor, the artwork, graph, and counters remain visible. Scan-mode/channel/hop changes, SD status and logging confirmations, and existing monitoring alerts can display color-coded toasts. Repeated alert toasts are limited independently without changing detection or logging. No toast is queued for every packet or SD write. Set `TOAST_ENABLED = false` in `config.h` to keep the classic footer; `TOAST_HOLD_MS` and `TOAST_ANIMATION_MS` set timing.
->
-> **Toast hardware test:** Confirm slide-in, automatic exit, tap-to-dismiss, footer restoration, queued messages, header SD icon and original SD button, normal artwork/graph/counter rendering, and SD-not-ready status. Confirm that dismissing a toast never toggles logging and that repeated alerts do not flood the display. Test with toasts disabled as well.
->
-> **Display settings:** Tap the gear in the original dashboard header. The dedicated touchscreen page uses direct value buttons and the UI Kit's Animated Toggle; the former navigation menu has been removed. Choose the original or 180° landscape orientation, Classic/Ocean/Amber/Forest theme, 25/50/75/100% backlight, default/4s/6s toast duration, and smooth graph scrolling on/off. Theme colors change decorative panels, borders and graph trace; semantic alert colors, detective artwork, splash art and SD feedback remain unchanged. Brightness previews immediately and theme previews on the settings page. Rotation and other preferences apply to the dashboard on SAVE; CANCEL discards them (including brightness). DEFAULTS restores the original display settings as an unsaved draft. Preferences are stored as one validated value in ESP32 Preferences/NVS only on SAVE, not per tap. If saving a rotation change while a toast is active, dismiss the toast and tap SAVE again to preserve the notification. The original monitor keeps running and graph samples continue accumulating while settings are open; toast notifications remain available in the shared footer and temporarily cover DEFAULTS. The settings page is display-only, with no changes to monitoring or logging.
->
-> **System settings and Device Information:** From the gear's Display Settings page, tap SYSTEM SETTINGS below the controls. Choose idle dim timeout (Never/30/60/120 seconds), boot splash duration (configured default/1s/5s), and RGB LED intensity (25/50/75/100%, existing alert colors and timing retained). Default behavior is unchanged. SAVE persists both display and system choices in the same versioned Preferences key; older display settings are decoded and preserved, CANCEL discards drafts, DEFAULTS resets both pages as an unsaved draft. Idle dim changes only the backlight (10% by default, configurable via `SYSTEM_DIM_PERCENT`), keeps the monitor running, and the first touch wakes without activating a control. Settings and visible/queued toasts keep the screen awake. Splash duration applies on next boot; LED intensity applies on SAVE.
->
-> Tap DEVICE INFORMATION for firmware and UI Kit versions, uptime, available heap, and SD filesystem used/free/total capacity with the UI Kit radial gauge. Storage is queried on entry or REFRESH only (no file enumeration, modification, or remount); unavailable capacity shows N/A. Uptime and heap refresh once per second. Gauge thresholds indicate 75% and 90% storage usage. Its 104 × 40 RGB565 band uses 8,320 pixel bytes plus allocation overhead, is allocated only on the information page, and is released on BACK, with direct-render fallback if allocation fails. All previous display controls, artwork and monitoring behavior remain unchanged.
->
-> **System hardware test:** Verify both settings pages retain drafts across page switches and BACK from information. Verify old display preferences survive uploading this build. Test idle dim and wake-only touch, notification wake, splash duration after reboot, and RGB intensity without changing colors. Check INFO with and without a mounted card, compare used/free/total to the card's filesystem capacity, try REFRESH, and confirm gauge animation and return without stale pixels. Verify settings SAVE/CANCEL/DEFAULTS and power-cycle persistence.
->
-> **Settings hardware test:** Test each rotation and all touchscreen controls after rotation; verify that the splash, original artwork, graph and footer are correctly oriented. Test each theme, brightness, smooth scrolling, toast timing, SAVE persistence after power cycling, CANCEL and DEFAULTS. Confirm that opening settings does not trigger the dashboard controls and that returning restores the graph and counters without stale pixels. Test toast dismissal while settings are open and saving a flip while a toast is pending. If necessary, set `SETTINGS_ENABLED = false` in `config.h` to boot the original display defaults without the settings gear.
->
-> **Graph hardware test:** Confirm the splash and detective artwork, touch controls, RGB LED and SD behavior are unchanged; watch the scrolling graph for several minutes; verify the counters remain responsive; confirm that the classic graph still works with the option disabled, then restore the option. Check both CYD display variants if available.
+> **Source version: v1.2.0 — UI & System Customization.** The original detective and splash artwork and existing monitoring features are preserved. The bundled web flasher still installs the previously available **v1.1** binaries; the new source version is built in Arduino IDE. See the [changelog](CHANGELOG.md) and [known limitations](KNOWN_LIMITATIONS.md).
 
 ![Deauth Sleuth header](Images/header-image.png)
 
 Deauth Sleuth is a touchscreen ESP32 Wi-Fi monitoring project for the **ESP32-2432S028R**. It watches nearby 802.11 traffic in promiscuous mode, highlights **deauthentication / disassociation activity**, monitors for possible **Evil Twin** behavior, and shows live status on the built-in TFT with custom graphics and touch controls. <br>
-Flashing instructions & web flasher tool below.
+Source-build instructions and the legacy web flasher are linked below.
 
 # 🏗️ Project Images
+
+These photos show the earlier dashboard and artwork; the v1.2.0 settings and information screens are not pictured.
 
 <h3>UI Overview</h3>
 <p align="center">
@@ -65,6 +47,51 @@ Flashing instructions & web flasher tool below.
 - Uses custom image headers for normal scan, deauth alert, Evil Twin alert, capture, SD status, and splash screens
 - Includes **RGB LED status feedback** for scan, alert, and SD write states (Green for scanning, Red for alerts, and Blue when logging.)
 
+## What's new in v1.2.0
+
+Powered by [ATOMNFT ESP32 UI Kit v0.4.0](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0):
+
+| Component | Integration |
+| --- | --- |
+| Scrolling Graph | Smooth activity index graph, with the classic renderer as fallback |
+| Toast Notifications | Color-coded, queued alerts and status confirmations in the footer; tap to dismiss |
+| Animated Toggle | Smooth graph preference in Display Settings |
+| Radial Gauge | Read-only SD filesystem usage in Device Information |
+
+### Display settings
+
+Tap the gear icon in the dashboard header. Tap a value to cycle through its options.
+
+- **Rotation:** Original or 180° landscape.
+- **Theme:** Classic, Ocean, Amber, Forest. Decorative panel, border and graph colors change; the original art and alert color meanings do not.
+- **Brightness:** 25%, 50%, 75%, 100%, with immediate preview.
+- **Toast duration:** Configured default (2 seconds), 4 seconds or 6 seconds.
+- **Smooth graph:** ON/OFF using the UI Kit's animated toggle.
+
+### System settings
+
+Tap **SYSTEM SETTINGS** at the bottom of Display Settings.
+
+- **Idle dim timeout:** Never, 30, 60 or 120 seconds. Dims the backlight to 10% by default; the first touch wakes the display without activating a control. Monitoring continues, and settings and visible/queued toasts keep the display awake.
+- **Splash duration:** Configured default (2.8 seconds), 1 or 5 seconds; takes effect at next boot.
+- **RGB LED brightness:** 25%, 50%, 75% or 100%; existing LED colors and timing remain unchanged.
+
+**SAVE** applies both pages and stores preferences in ESP32 Preferences/NVS. **CANCEL** discards drafts, including brightness preview. **DEFAULTS** restores the original display and system settings as an unsaved draft. Earlier development display preferences are preserved when upgrading. Theme previews in the settings page; rotation applies on SAVE. If a toast is active when saving a flip, dismiss the toast and tap SAVE again.
+
+### Device information
+
+Tap **DEVICE INFORMATION** in System Settings to view firmware and UI Kit versions, uptime, available heap and SD filesystem used/free/total capacity. The storage gauge changes color at 75% and 90% usage. Capacity is read on entry or **REFRESH** only; the page does not enumerate or modify files or remount the card. Unavailable capacity is shown as N/A. Uptime and heap update once per second.
+
+The monitor continues running while these pages are open, and the original graph and counters are restored when returning to the dashboard. Notifications share their original footer strip and may temporarily cover the settings footer buttons.
+
+### Configuration and verification
+
+- The graph uses the original normalized activity index (0–100, not channel utilization), the existing sampling cadence and up to 120 visible samples. Set `GRAPH_USE_UI_KIT = false` for the classic graph.
+- Set `TOAST_ENABLED = false` for the classic SD footer, and adjust `TOAST_HOLD_MS` or `TOAST_ANIMATION_MS` in `config.h`.
+- Set `SETTINGS_ENABLED = false` to boot original display defaults without the settings gear. `SYSTEM_DIM_PERCENT` configures the dimmed backlight level.
+- The graph and gauge include low-memory fallback renderers. The gauge's 8,320-byte nominal pixel buffer is allocated only on Device Information and released on BACK.
+- The maintainer reported successful hardware tests for the graph, toasts, display and system settings, preference persistence and Device Information on December 26, 2026. The Arduino CI matrix builds both CYD display configurations using pinned dependencies. See [known limitations](KNOWN_LIMITATIONS.md) for the scope of verification.
+
 ## 👥 Evil Twin detection
 
 The Evil Twin detector passively learns nearby access points, then watches for duplicate SSIDs with suspicious differences. A duplicate SSID by itself is not treated as an attack because mesh systems, extenders, and multi-AP networks commonly share one network name.
@@ -85,7 +112,9 @@ The on-screen status cycles between **Learn**, **Clear**, **Sus**, and **HIGH**.
 - **Board:** ESP32-2432S028R
 - **Framework:** Arduino
 - **ESP32 core:** 2.0.10
-- **Display library:** TFT_eSPI
+- **Display library:** TFT_eSPI 2.5.43
+- **UI library:** ATOMNFT ESP32 UI Kit v0.4.0
+- **Board selection in Arduino IDE:** LOLIN D32
 - **Touch input:** `TFT_eSPI getTouch()`
 
 ## 🎨🖌️ UI controls
@@ -93,11 +122,11 @@ The on-screen status cycles between **Learn**, **Clear**, **Sus**, and **HIGH**.
 - **State box:** toggle **Auto Scan / Manual Scan**
 - **CH area:** step channel in **Manual Scan**
 - **Hop area:** cycle hop presets in **Auto Scan**
-- **Bottom SD button:** toggle SD logging on or off
+- **Bottom SD button / header SD icon:** toggle SD logging on or off
+- **Header gear:** open Display Settings
+- **Footer toast:** tap a fully visible toast to dismiss it without changing logging
 
-Touch on this setup uses a mirrored X correction:
-- `tx = (SCREEN_W - 1) - rawTx;`
-- Y stays normal
+Touch coordinates are corrected for both supported landscape orientations.
 
 ## 🗄️ SD logging
 
@@ -150,13 +179,13 @@ millis,ssid,risk_score,state,reasons,known_bssid,suspect_bssid,known_channel,sus
 To flash this project in Arduino IDE, open the sketch and select **LOLIN D32** as the board.
 Although the hardware target is the **ESP32-2432S028R (Cheap Yellow Display / CYD)**, this board option is used for compiling and uploading in Arduino IDE.
 
-This project also relies on **TFT_eSPI**, so your display configuration must match the CYD hardware. A compatible **User_Setup** file has been included in the repo if needed. User-adjustable hardware, UI, scanner, logging, and sensitivity settings are stored in `config.h`.
+Use ESP32 Arduino core **2.0.10**, **TFT_eSPI 2.5.43**, and [**ATOMNFT ESP32 UI Kit v0.4.0**](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0). Install the UI Kit ZIP using **Sketch → Include Library → Add .ZIP Library**. Use the matching supplied TFT_eSPI setup: `User_Setup_CYD.h` for ILI9341 or `User_Setup_CYD2USB.h` for ST7789. User-adjustable hardware and default UI settings remain in `config.h`.
 
 Once the board and port are selected, compile and upload normally.
 
-## Flashing with the Web Tool
+## Legacy Web Flasher (v1.1)
 
-To flash with the online tool, just visit the link below. <br>
+**The web flasher currently installs v1.1, not v1.2.0.** Its bundled binaries and manifests are unchanged. For v1.2.0, use the source-build instructions above. <br>
 <a href="https://atomnft.github.io/Deauth-Sleuth/flash0.html" target="_blank" rel="noopener noreferrer">
   <img src="Images/flash-button.png" alt="Flash Now" width="420" height="140">
 </a>
