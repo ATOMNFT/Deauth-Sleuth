@@ -49,6 +49,7 @@
 #include <ATOMNFT_TFT.h>  // ATOMNFT ESP32 UI Kit v0.4.0
 #include "config.h"
 #include "FooterToast.h"
+#include "MonitorMenu.h"
 
 // ============================================================
 // Sprites
@@ -359,6 +360,13 @@ bool haveDeauthToast = false;
 bool haveTwinToast = false;
 uint32_t lastDeauthToastMs = 0;
 uint32_t lastTwinToastMs = 0;
+
+// ============================================================
+// Navigation menu (right-hand panel only)
+// ============================================================
+MonitorMenu monitorMenu(tft);
+bool statsPanelDirty = true;
+uint32_t lastDrawnHeaderDeauthPackets = 0xFFFFFFFF;
 
 // ============================================================
 // Touch debounce
@@ -1452,19 +1460,72 @@ void handleStateTimeout() {
   }
 }
 
+// ============================================================
+// Menu navigation and monitor restoration
+// ============================================================
+void restoreMonitorPanels() {
+  monitorMenu.end();
+  tft.fillRect(NAV_X, NAV_Y, NAV_W, NAV_BOTTOM - NAV_Y, COL_BG);
+  drawStaticGraphPanel();
+  drawStaticStatsPanel();
+  // No model reset: graph samples and counters keep accumulating off-screen.
+  packetGraph.invalidate();
+  for (int i = 0; i < GRAPH_POINTS; i++) lastDrawnGraphData[i] = 255;
+  statsPanelDirty = true;
+  monitorMenu.drawHeaderButton();
+}
+
+void handleMenuSelection(int index) {
+  switch (index) {
+    case 0:
+      restoreMonitorPanels();
+      break;
+    case 1:
+      monitorMenu.showInfo(packetGraphReady, footerToast.isReady(),
+                           (unsigned)ESP.getFreeHeap());
+      break;
+    case 2:
+      if (footerToast.isReady()) {
+        showUiToast(ATOMNFT::ToastKind::Info, "Toast preview");
+      } else {
+        // If the footer widget is disabled, explain its status on the info page.
+        monitorMenu.showInfo(packetGraphReady, false, (unsigned)ESP.getFreeHeap());
+      }
+      break;
+    case 3:
+      monitorMenu.toggleAnimation();
+      break;
+  }
+}
+
+void toggleMonitorMenu() {
+  if (!NAV_ENABLED) return;
+  if (monitorMenu.active()) {
+    restoreMonitorPanels();
+  } else if (monitorMenu.begin(handleMenuSelection)) {
+    monitorMenu.drawHeaderButton();
+    Serial.printf("[UI] Navigation menu: %s | %u pixel bytes\n",
+                  monitorMenu.usesSprite() ? "RGB565 row buffer" : "direct",
+                  (unsigned)monitorMenu.bufferBytes());
+  } else {
+    Serial.println("[UI] Menu geometry invalid; returning to monitor");
+    restoreMonitorPanels();
+  }
+}
+
 void handleTouch() {
   uint16_t rawTx = 0, rawTy = 0;
   bool touched = tft.getTouch(&rawTx, &rawTy);
 
+  int tx = constrain((SCREEN_W - 1) - (int)rawTx, 0, SCREEN_W - 1);
+  int ty = constrain((int)rawTy, 0, SCREEN_H - 1);
+  // Only gestures that started in the list are forwarded to the menu.
+  // Release/drag handling must run even on frames without a new press.
+  if (monitorMenu.active() && (lastTouchState || !touched)) {
+    monitorMenu.continueTouch(touched, tx, ty);
+  }
+
   if (touched && !lastTouchState) {
-    int tx = (SCREEN_W - 1) - (int)rawTx;  // flip X only
-    int ty = (int)rawTy;                   // Y stays as-is
-
-    if (tx < 0) tx = 0;
-    if (tx > SCREEN_W - 1) tx = SCREEN_W - 1;
-    if (ty < 0) ty = 0;
-    if (ty > SCREEN_H - 1) ty = SCREEN_H - 1;
-
     if (millis() - lastTouchToggleMs > touchDebounceMs) {
 
       // A toast owns the SD-button strip until fully hidden. This prevents
@@ -1476,6 +1537,27 @@ void handleTouch() {
         // The existing header SD icon remains an alternate control while a toast is visible.
         toggleSdLoggingFromUi();
         lastTouchToggleMs = millis();
+      }
+      else if (NAV_ENABLED && isPointInRect(tx, ty, NAV_HEADER_X, 0, NAV_HEADER_W, HEADER_H)) {
+        toggleMonitorMenu();
+        lastTouchToggleMs = millis();
+      }
+      else if (monitorMenu.active() &&
+               isPointInRect(tx, ty, NAV_X, NAV_Y, NAV_W, NAV_BOTTOM - NAV_Y)) {
+        // Rows select on release; the separate actions prevent accidental activation.
+        if (monitorMenu.startRowTouch(tx, ty)) {
+          lastTouchToggleMs = millis();
+        } else {
+          const MonitorMenu::Action action = monitorMenu.actionAt(tx, ty);
+          if (action == MonitorMenu::Open) {
+            if (monitorMenu.showingInfo()) monitorMenu.returnToMenu();
+            else monitorMenu.activate();
+            lastTouchToggleMs = millis();
+          } else if (action == MonitorMenu::Back) {
+            restoreMonitorPanels();
+            lastTouchToggleMs = millis();
+          }
+        }
       }
       else if (isPointInRect(tx, ty, TOUCH_MODE_X, TOUCH_MODE_Y, TOUCH_MODE_W, TOUCH_MODE_H)) {
         scanMode = (scanMode == MODE_AUTO_SCAN) ? MODE_MANUAL_SCAN : MODE_AUTO_SCAN;
@@ -1580,7 +1662,7 @@ void updateHeader() {
   if (currentChannel == lastDrawnChannel &&
       sdLoggingEnabled == lastDrawnSdLoggingEnabled &&
       sdCardReady == lastDrawnSdCardReady &&
-      deauthPacketsUi == lastDrawnDeauthPackets &&
+      deauthPacketsUi == lastDrawnHeaderDeauthPackets &&
       hopIntervalMs == lastDrawnHopInterval &&
       scanMode == lastDrawnScanMode) {
     return;
@@ -1601,11 +1683,13 @@ void updateHeader() {
   tft.setTextDatum(TR_DATUM);
   tft.drawString("Deauth " + String(deauthPacketsUi), SCREEN_W - 8, 6);
   tft.setTextDatum(TL_DATUM);
+  monitorMenu.drawHeaderButton();
 
   lastDrawnChannel = currentChannel;
   lastDrawnSdLoggingEnabled = sdLoggingEnabled;
   lastDrawnSdCardReady = sdCardReady;
   lastDrawnHopInterval = hopIntervalMs;
+  lastDrawnHeaderDeauthPackets = deauthPacketsUi;
 }
 
 void updateSpritePanel() {
@@ -1704,7 +1788,7 @@ void updateGraphPanel() {
 }
 
 void updateStatsPanel() {
-  if (totalPacketsUi == lastDrawnTotalPackets &&
+  if (!statsPanelDirty && totalPacketsUi == lastDrawnTotalPackets &&
       deauthPacketsUi == lastDrawnDeauthPackets &&
       lastActivityBurst == lastDrawnBurst &&
       loggedEventsCount == lastDrawnLoggedEventsCount &&
@@ -1728,6 +1812,7 @@ void updateStatsPanel() {
   lastDrawnBurst = lastActivityBurst;
   lastDrawnLoggedEventsCount = loggedEventsCount;
   lastDrawnDroppedEventsUi = droppedEventsUi;
+  statsPanelDirty = false;
 }
 
 void updateTouchButton() {
@@ -1757,8 +1842,12 @@ void updateDynamicUI() {
   updateHeader();
   updateSpritePanel();
   updateSpriteInfoPanel();
-  updateGraphPanel();
-  updateStatsPanel();
+  if (monitorMenu.active()) {
+    monitorMenu.update();
+  } else {
+    updateGraphPanel();
+    updateStatsPanel();
+  }
 
   // Exactly one owner draws the footer: the toast while active/queued,
   // or the unchanged SD button once all toast animations have finished.
