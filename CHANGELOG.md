@@ -24,7 +24,8 @@
 
 ### Distribution
 - Included maintainer-built v1.2.0 merged firmware images for CYD (ILI9341) and CYD2USB (ST7789), with verified byte integrity.
-- Updated the web flasher and manifests to select the matching v1.2.0 image; physical web-flash validation of the merged images is not yet reported.
+- Updated the web flasher and manifests to select the matching v1.2.0 image.
+- Maintainer-reported physical flash tests passed for both merged firmware images.
 - See [known limitations](KNOWN_LIMITATIONS.md).
 
 ## v1.1

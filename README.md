@@ -185,7 +185,7 @@ Once the board and port are selected, compile and upload normally.
 
 ## Web Flasher (v1.2.0)
 
-Choose **CYD Micro-USB (ILI9341)** or **CYD2USB (ST7789)** to install the matching v1.2.0 build. Both merged images have been checked for binary integrity. Confirm the selected image on your hardware; physical web-flash testing of the merged images has not yet been reported. <br>
+Choose **CYD Micro-USB (ILI9341)** or **CYD2USB (ST7789)** to install the matching v1.2.0 build. Both merged images passed binary integrity checks and maintainer-reported physical flash tests. <br>
 <a href="https://atomnft.github.io/Deauth-Sleuth/flash0.html" target="_blank" rel="noopener noreferrer">
   <img src="Images/flash-button.png" alt="Flash Now" width="420" height="140">
 </a>
