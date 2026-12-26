@@ -26,7 +26,7 @@ jobs:
     env:
       ESP32_CORE: '2.0.10'
       TFT_ESPI_VERSION: '2.5.43'
-      FQBN: esp32:esp32:lolin_d32
+      FQBN: esp32:esp32:d32
       TFT_SETUP: ${{ matrix.setup }}
     steps:
       - uses: actions/checkout@v4
