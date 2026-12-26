@@ -29,6 +29,7 @@
   - Separate Evil Twin CSV logging with risk details
   - Evil Twin alert and capture artwork
   - RGB LED feedback for scanning, alerts, and SD writes
+  - Persistent display and system preferences, read-only device information
   - User-adjustable settings stored in config.h
   - Low, Balanced, and High alert sensitivity profiles
 
@@ -47,10 +48,12 @@
 #include <SD.h>
 #include <TFT_eSPI.h>
 #include <Preferences.h>
+#include <esp_timer.h>
 #include <ATOMNFT_TFT.h>  // ATOMNFT ESP32 UI Kit v0.4.0
 #include "config.h"
 #include "FooterToast.h"
 #include "DisplaySettingsPage.h"
+#include "DisplayIdleTimer.h"
 
 // ============================================================
 // Sprites
@@ -84,6 +87,7 @@ enum LedMode {
 
 LedMode ledMode = LED_MODE_SCAN;
 unsigned long ledModeUntilMs = 0;
+unsigned ledBrightnessPercent = 100;
 
 static inline uint8_t ledFix(uint8_t v) {
 #if RGB_INVERTED
@@ -94,15 +98,13 @@ static inline uint8_t ledFix(uint8_t v) {
 }
 
 void setRgbLed(uint8_t r, uint8_t g, uint8_t b) {
-  analogWrite(R_PIN, ledFix(r));
-  analogWrite(G_PIN, ledFix(g));
-  analogWrite(B_PIN, ledFix(b));
+  // Scale visible LED intensity only, before applying the existing polarity.
+  analogWrite(R_PIN, ledFix((r * ledBrightnessPercent + 50U) / 100U));
+  analogWrite(G_PIN, ledFix((g * ledBrightnessPercent + 50U) / 100U));
+  analogWrite(B_PIN, ledFix((b * ledBrightnessPercent + 50U) / 100U));
 }
 
-void setLedMode(LedMode mode, unsigned long holdMs = 0) {
-  ledMode = mode;
-  ledModeUntilMs = (holdMs > 0) ? millis() + holdMs : 0;
-
+void renderLedMode() {
   switch (ledMode) {
     case LED_MODE_SCAN:
       setRgbLed(0, 255, 0);
@@ -114,6 +116,12 @@ void setLedMode(LedMode mode, unsigned long holdMs = 0) {
       setRgbLed(0, 0, 255);
       break;
   }
+}
+
+void setLedMode(LedMode mode, unsigned long holdMs = 0) {
+  ledMode = mode;
+  ledModeUntilMs = (holdMs > 0) ? millis() + holdMs : 0;
+  renderLedMode();
 }
 
 void updateLedState() {
@@ -370,7 +378,8 @@ DisplayPalette livePalette = displayPalette(0);
 DisplaySettingsPage settingsPage(tft);
 bool statsPanelDirty = true;
 uint32_t lastDrawnHeaderDeauthPackets = 0xFFFFFFFF;
-uint8_t appliedBrightness = 255;
+unsigned appliedBrightnessPercent = 255;
+DisplayIdleTimer idleDisplay;
 
 // ============================================================
 // Touch debounce
@@ -426,7 +435,7 @@ void drawSplashScreen() {
   tft.setSwapBytes(true);
   tft.pushImage(0, 0, SPLASH_WIDTH, SPLASH_HEIGHT, splash);
   tft.setSwapBytes(false);
-  delay(SPLASH_TIME_MS);
+  delay(liveDisplay.splashMilliseconds(SPLASH_TIME_MS));
 }
 
 // ============================================================
@@ -1467,13 +1476,63 @@ void handleStateTimeout() {
 // ============================================================
 // Display settings helpers (no changes to monitoring or logging)
 // ============================================================
-void applyBacklight(const DisplayPreferences& preferences) {
-  if (appliedBrightness == preferences.brightness) return;
-  const unsigned duty = (preferences.brightnessPercent() * 255U + 50U) / 100U;
-  // The existing RGB LED uses analogWrite separately; the CYD backlight
-  // pin has its own PWM allocation. A 25% floor keeps controls visible.
+void setBacklightPercent(unsigned percent) {
+  if (appliedBrightnessPercent == percent) return;
+  const unsigned duty = (percent * 255U + 50U) / 100U;
+  // Use the already-tested PWM backlight path, independent of the RGB LED.
   analogWrite(TFT_BL, TFT_BACKLIGHT_ON == HIGH ? duty : 255U - duty);
-  appliedBrightness = preferences.brightness;
+  appliedBrightnessPercent = percent;
+}
+
+void applyBacklight(const DisplayPreferences& preferences) {
+  setBacklightPercent(preferences.brightnessPercent());
+}
+
+void applyLedBrightness(const DisplayPreferences& preferences) {
+  ledBrightnessPercent = preferences.ledPercent();
+  // Repaint the current LED mode without changing its timer or alert color.
+  renderLedMode();
+}
+
+void updateDisplayIdle() {
+  const bool keepAwake = settingsPage.active() || footerToast.ownsFooter();
+  if (idleDisplay.update(millis(), liveDisplay.idleMilliseconds(), keepAwake)) {
+    if (idleDisplay.isDimmed()) setBacklightPercent(SYSTEM_DIM_PERCENT);
+    else applyBacklight(liveDisplay);
+  }
+}
+
+// Read capacity only on user-requested Device Information entry/refresh.
+// Never enumerate, alter or remove files, and never remount the card.
+StorageSnapshot readStorageSnapshot() {
+  StorageSnapshot result;
+  if (sdCardReady) {
+    result.total = SD.totalBytes();
+    if (result.total > 0) {
+      result.used = SD.usedBytes();
+      // The mounted logging volume already contains its CSV headers.
+      // A zero result here can be a filesystem query failure in core 2.0.10.
+      if (result.used == 0) result.total = 0;
+    }
+  }
+  return result;
+}
+
+uint64_t deviceUptimeSeconds() {
+  return (uint64_t)esp_timer_get_time() / 1000000ULL;
+}
+
+void openDeviceInformation() {
+  const StorageSnapshot snapshot = readStorageSnapshot();
+  settingsPage.beginInfo(snapshot, millis(), deviceUptimeSeconds(),
+                        (unsigned)ESP.getFreeHeap());
+  Serial.printf("[UI] Storage gauge: %s | %u pixel bytes\n",
+                snapshot.valid() ? (settingsPage.gaugeBuffered() ? "RGB565 bands" : "direct") : "unavailable",
+                (unsigned)settingsPage.gaugeBufferBytes());
+}
+
+void refreshDeviceInformation() {
+  settingsPage.refreshInfo(readStorageSnapshot());
 }
 
 void applyGraphAppearance() {
@@ -1499,6 +1558,7 @@ void loadDisplaySettings() {
   livePalette = displayPalette(liveDisplay.theme);
   tft.setRotation(liveDisplay.tftRotation());
   applyBacklight(liveDisplay);
+  applyLedBrightness(liveDisplay);
   applyGraphAppearance();
 }
 
@@ -1551,13 +1611,23 @@ void saveDisplaySettings() {
     tft.fillScreen(COL_BG);
   }
   applyGraphAppearance();
+  applyLedBrightness(liveDisplay);
   closeDisplaySettings();
-  showUiToast(ATOMNFT::ToastKind::Success, "Display settings saved");
+  showUiToast(ATOMNFT::ToastKind::Success, "Settings saved");
 }
 
 void handleTouch() {
   uint16_t rawTx = 0, rawTy = 0;
   bool touched = tft.getTouch(&rawTx, &rawTy);
+
+  // Wake-only first touch: do not let a dimmed screen accidentally activate
+  // a dashboard control. The existing press/release guard consumes the hold.
+  if (touched && idleDisplay.touch(millis())) {
+    applyBacklight(liveDisplay);
+    lastTouchState = true;
+    lastTouchToggleMs = millis();
+    return;
+  }
 
   int tx = 0, ty = 0;
   mapDisplayTouch(liveDisplay.rotation != 0, rawTx, rawTy,
@@ -1578,6 +1648,10 @@ void handleTouch() {
           saveDisplaySettings();
         else if (action == DisplaySettingsPage::Cancel)
           closeDisplaySettings();
+        else if (action == DisplaySettingsPage::OpenInfo)
+          openDeviceInformation();
+        else if (action == DisplaySettingsPage::RefreshInfo)
+          refreshDeviceInformation();
       }
     }
     lastTouchState = touched;
@@ -1887,7 +1961,10 @@ void updateTouchButton() {
 
 void updateDynamicUI() {
   if (settingsPage.active()) {
-    settingsPage.update(millis());
+    if (settingsPage.infoActive())
+      settingsPage.updateInfo(millis(), deviceUptimeSeconds(), (unsigned)ESP.getFreeHeap());
+    else
+      settingsPage.update(millis());
   } else {
     updateHeader();
     updateSpritePanel();
@@ -1989,6 +2066,7 @@ void setup() {
   // Allocate the graph after the radio and SD have reserved their memory.
   initPacketGraph();
   initFooterToasts();
+  idleDisplay.reset(millis());
 }
 
 // ============================================================
@@ -2005,5 +2083,6 @@ void loop() {
   updateLedState();
   copyStatsForUi();
   updateDynamicUI();
+  updateDisplayIdle();
   delay(35);
 }

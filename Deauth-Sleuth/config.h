@@ -161,6 +161,9 @@ static const int TOUCH_HOP_H = HEADER_H;
 // ============================================================
 static const bool SETTINGS_ENABLED = true;
 static const uint16_t SETTINGS_TOGGLE_ANIMATION_MS = 180;
+static const unsigned SYSTEM_DIM_PERCENT = 10; // Idle dim only; touch to restore.
+static_assert(SYSTEM_DIM_PERCENT >= 1 && SYSTEM_DIM_PERCENT < 25,
+              "Idle dim must be visible and below the lowest normal brightness");
 static const int SETTINGS_HEADER_X = 160;
 static const int SETTINGS_HEADER_W = 38;
 static_assert(SETTINGS_HEADER_X >= TOUCH_HOP_X + TOUCH_HOP_W &&

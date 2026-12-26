@@ -5,23 +5,8 @@
 #include "config.h"
 #include "DisplayPreferences.h"
 
-// ============================================================
-// Display themes (decorative UI only; alert colors stay unchanged)
-// ============================================================
-struct DisplayPalette {
-  const char* name;
-  uint16_t panel, header, border, graph, grid, trace;
-};
-
-inline const DisplayPalette& displayPalette(uint8_t theme) {
-  static const DisplayPalette palettes[] = {
-    {"Classic", COL_PANEL, COL_PANEL2, COL_BORDER, COL_GRAPH_BG, COL_GRID, COL_ACCENT},
-    {"Ocean",   0x10C4, 0x18E7, 0x5DFF, 0x0843, 0x2128, 0x47FF},
-    {"Amber",   0x2101, 0x2942, 0xFD85, 0x1081, 0x3182, 0xFDA0},
-    {"Forest",  0x10A2, 0x1943, 0x5D6A, 0x0841, 0x2184, 0x5FEA}
-  };
-  return palettes[theme < 4 ? theme : 0];
-}
+#include "DisplayPalette.h"
+#include "DeviceInfoPanel.h"
 
 // ============================================================
 // Dedicated touch settings page
@@ -31,12 +16,15 @@ inline const DisplayPalette& displayPalette(uint8_t theme) {
 // rendering in the original footer strip while the page is open.
 class DisplaySettingsPage {
 public:
-  enum Action { None, Changed, Save, Cancel };
+  enum Action { None, Changed, Save, Cancel, OpenInfo, RefreshInfo };
+  enum View { Display, System, Info };
 
 private:
   TFT_eSPI& d;
   DisplayPreferences draft;
   ATOMNFT::TFT::AnimatedToggle smoothToggle;
+  DeviceInfoPanel deviceInfo;
+  View view = Display;
   bool opened = false, toggleTracking = false, footerDirty = true;
   const char* titleOverride = nullptr;
 
@@ -76,11 +64,12 @@ private:
   void drawHeader() {
     d.fillRect(0,0,SCREEN_W,PAGE_HEADER_H,palette().header);
     d.drawFastHLine(0,PAGE_HEADER_H-1,SCREEN_W,palette().border);
-    button(6,3,72,24,"CANCEL",palette().panel);
-    button(242,3,72,24,"SAVE",palette().panel);
+    button(6,3,72,24,view==Info?"BACK":"CANCEL",palette().panel);
+    button(242,3,72,24,view==Info?"REFRESH":"SAVE",palette().panel);
     d.setTextDatum(MC_DATUM);
     d.setTextColor(COL_TEXT,palette().header);
-    d.drawString(titleOverride ? titleOverride : "Display settings",160,14,2);
+    const char* title = view==Info?"Device information":view==System?"System settings":"Display settings";
+    d.drawString(titleOverride ? titleOverride : title,160,14,2);
     d.setTextDatum(TL_DATUM);
   }
 
@@ -97,27 +86,64 @@ private:
   void redrawBody() {
     d.fillRect(0,0,SCREEN_W,TOAST_TOP,COL_BG);
     drawHeader();
-    row(0,"Rotation",draft.rotation ? "180 deg" : "0 deg");
-    row(1,"Theme",palette().name);
     char value[24];
-    snprintf(value,sizeof(value),"%u%%",draft.brightnessPercent());
-    row(2,"Brightness",value);
-    snprintf(value,sizeof(value),"%lu ms",(unsigned long)draft.holdMilliseconds(TOAST_HOLD_MS));
-    row(3,"Toast duration",value);
-    smoothToggle.begin();
+    if (view==System) {
+      if (draft.idleDim==0) snprintf(value,sizeof(value),"Never");
+      else snprintf(value,sizeof(value),"%lu sec",(unsigned long)(draft.idleMilliseconds()/1000U));
+      row(0,"Idle dim timeout",value);
+      snprintf(value,sizeof(value),"%lu ms",(unsigned long)draft.splashMilliseconds(SPLASH_TIME_MS));
+      row(1,"Splash duration",value);
+      snprintf(value,sizeof(value),"%u%%",draft.ledPercent());
+      row(2,"RGB LED brightness",value);
+      button(X,ROW_TOP+3*ROW_H+8,W,38,"Device information",palette().panel);
+    } else {
+      row(0,"Rotation",draft.rotation ? "180 deg" : "0 deg");
+      row(1,"Theme",palette().name);
+      snprintf(value,sizeof(value),"%u%%",draft.brightnessPercent());
+      row(2,"Brightness",value);
+      snprintf(value,sizeof(value),"%lu ms",(unsigned long)draft.holdMilliseconds(TOAST_HOLD_MS));
+      row(3,"Toast duration",value);
+      smoothToggle.begin();
+    }
     footerDirty = true;
   }
 
 public:
   explicit DisplaySettingsPage(TFT_eSPI& display)
     : d(display),smoothToggle(display,X,TOGGLE_Y,W,TOGGLE_H,
-                              "Smooth graph",true,toggleStyle()) {}
+                              "Smooth graph",true,toggleStyle()),deviceInfo(display) {}
 
   bool active() const { return opened; }
+  bool infoActive() const { return opened && view==Info; }
+  uint32_t gaugeBufferBytes() const { return deviceInfo.bufferBytes(); }
+  bool gaugeBuffered() const { return deviceInfo.usesSprite(); }
+
+  void beginInfo(const StorageSnapshot& storage,uint32_t now,uint64_t uptime,unsigned freeHeap) {
+    if (!opened) return;
+    view=Info;
+    titleOverride=nullptr;
+    drawHeader();
+    deviceInfo.begin(palette());
+    deviceInfo.setStorage(storage);
+    deviceInfo.update(now,uptime,freeHeap);
+    footerDirty=true;
+  }
+
+  void refreshInfo(const StorageSnapshot& storage) {
+    if (!infoActive()) return;
+    deviceInfo.setStorage(storage);
+    footerDirty=true;
+  }
+
+  void updateInfo(uint32_t now,uint64_t uptime,unsigned freeHeap) {
+    if (infoActive()) deviceInfo.update(now,uptime,freeHeap);
+  }
   const DisplayPreferences& values() const { return draft; }
 
   void begin(const DisplayPreferences& current,uint32_t now) {
     draft = current;
+    deviceInfo.end();
+    view=Display;
     opened = true;
     toggleTracking = false;
     titleOverride = nullptr;
@@ -133,6 +159,8 @@ public:
       smoothToggle.input(false,-1,-1,now);
     }
     toggleTracking = false;
+    deviceInfo.end();
+    view=Display;
     opened = false;
   }
 
@@ -161,20 +189,43 @@ public:
   // All values are direct touch controls, no select-then-open interaction.
   Action press(int x,int y,uint32_t now) {
     if (!opened) return None;
+    if (view==Info) {
+      if (hit(x,y,6,3,72,24)) {
+        deviceInfo.end();
+        view=System;
+        redrawBody();
+      } else if (hit(x,y,242,3,72,24)) return RefreshInfo;
+      return None;
+    }
     if (hit(x,y,6,3,72,24)) return Cancel;
     if (hit(x,y,242,3,72,24)) return Save;
-    if (hit(x,y,X,TOGGLE_Y,W,TOGGLE_H)) {
+    if (hit(x,y,152,BUTTON_Y,160,BUTTON_H)) {
+      view=view==Display?System:Display;
+      titleOverride=nullptr;
+      redrawBody();
+      return None;
+    }
+    if (view==System && hit(x,y,X,ROW_TOP+3*ROW_H+8,W,38)) return OpenInfo;
+    if (view==Display && hit(x,y,X,TOGGLE_Y,W,TOGGLE_H)) {
       toggleTracking=true;
       smoothToggle.input(true,x,y,now);
       return None;
     }
 
-    if (hit(x,y,X,ROW_TOP,W,4*ROW_H)) {
-      switch ((y-ROW_TOP)/ROW_H) {
-        case 0: draft.rotation ^= 1; break;
-        case 1: draft.theme = (draft.theme+1)%4; break;
-        case 2: draft.brightness = (draft.brightness+1)%4; break;
-        case 3: draft.toastTime = (draft.toastTime+1)%3; break;
+    if (hit(x,y,X,ROW_TOP,W,(view==System?3:4)*ROW_H)) {
+      if (view==System) {
+        switch ((y-ROW_TOP)/ROW_H) {
+          case 0: draft.idleDim=(draft.idleDim+1)%4; break;
+          case 1: draft.splashTime=(draft.splashTime+1)%3; break;
+          case 2: draft.ledBrightness=(draft.ledBrightness+1)%4; break;
+        }
+      } else {
+        switch ((y-ROW_TOP)/ROW_H) {
+          case 0: draft.rotation ^= 1; break;
+          case 1: draft.theme = (draft.theme+1)%4; break;
+          case 2: draft.brightness = (draft.brightness+1)%4; break;
+          case 3: draft.toastTime = (draft.toastTime+1)%3; break;
+        }
       }
       titleOverride=nullptr;
       redrawBody();
@@ -200,18 +251,22 @@ public:
   }
 
   void update(uint32_t now) {
-    if (opened) smoothToggle.update(now);
+    if (opened && view==Display) smoothToggle.update(now);
   }
 
   void invalidateFooter() { footerDirty = true; }
   void drawFooter() {
     if (!opened || !footerDirty) return;
     d.fillRect(0,TOAST_TOP,SCREEN_W,SCREEN_H-TOAST_TOP,COL_BG);
-    button(X,BUTTON_Y,116,BUTTON_H,"DEFAULTS",palette().panel);
-    d.setTextDatum(MC_DATUM);
-    d.setTextColor(COL_DIM,COL_BG);
-    d.drawString("Save to keep changes",222,215,1);
-    d.setTextDatum(TL_DATUM);
+    if (view==Info) {
+      d.setTextDatum(MC_DATUM);
+      d.setTextColor(COL_DIM,COL_BG);
+      d.drawString("SD capacity snapshot - tap REFRESH",160,215,1);
+      d.setTextDatum(TL_DATUM);
+    } else {
+      button(X,BUTTON_Y,116,BUTTON_H,"DEFAULTS",palette().panel);
+      button(152,BUTTON_Y,160,BUTTON_H,view==Display?"SYSTEM SETTINGS":"DISPLAY SETTINGS",palette().panel);
+    }
     footerDirty=false;
   }
 };
