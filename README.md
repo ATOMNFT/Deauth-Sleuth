@@ -11,11 +11,15 @@
 
 # 🔎 Deauth Sleuth v1.1
 
-> **Development branch (v1.2.0-dev):** The first UI Kit integration adds the smooth Scrolling Graph while preserving the original detective artwork, LED states, scan controls, detector behavior, and CSV formats. The stable v1.1 web flasher binaries have not changed.
+> **Development branch (v1.2.0-dev):** The first two UI Kit integrations add the smooth Scrolling Graph and footer Toast Notifications while preserving the original detective artwork, LED states, scan controls, detector behavior, and CSV formats. The stable v1.1 web flasher binaries have not changed.
 >
-> Install [ATOMNFT ESP32 UI Kit v0.4.0](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0) via Arduino IDE **Sketch → Include Library → Add .ZIP Library** before compiling this branch. Keep the existing ESP32 core 2.0.10, LOLIN D32 board, and the matching CYD TFT_eSPI setup. The development build is not yet hardware-validated.
+> Install [ATOMNFT ESP32 UI Kit v0.4.0](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0) via Arduino IDE **Sketch → Include Library → Add .ZIP Library** before compiling this branch. Keep the existing ESP32 core 2.0.10, LOLIN D32 board, and the matching CYD TFT_eSPI setup. The graph integration passed maintainer-reported CYD hardware testing on December 26, 2026; toast hardware validation is pending.
 >
 > The graph uses the original normalized activity index (0–100, not channel utilization), existing 180 ms sampling cadence, and up to 120 visible samples. The 176 × 78 RGB332 sprite uses approximately 13,728 pixel bytes plus allocation overhead. It automatically falls back to the original bar graph if allocation fails; set `GRAPH_USE_UI_KIT = false` in `config.h` to select the classic graph manually. Serial Monitor at 115200 reports the selected renderer, free heap, and largest allocation block.
+>
+> **Footer toasts:** The original SD button is temporarily replaced by a sliding notification; tap a fully visible toast to dismiss it. The header SD icon is also a logging toggle, including while a toast occupies the footer. The artwork, live graph, and counters remain visible. Scan-mode/channel/hop changes, SD status and logging confirmations, and existing monitoring alerts can display color-coded toasts. Repeated alert toasts are limited independently without changing detection or logging. No toast is queued for every packet or SD write. Set `TOAST_ENABLED = false` in `config.h` to keep the classic footer; `TOAST_HOLD_MS` and `TOAST_ANIMATION_MS` set timing.
+>
+> **Toast hardware test:** Confirm slide-in, automatic exit, tap-to-dismiss, footer restoration, queued messages, header SD icon and original SD button, normal artwork/graph/counter rendering, and SD-not-ready status. Confirm that dismissing a toast never toggles logging and that repeated alerts do not flood the display. Test with toasts disabled as well.
 >
 > **Graph hardware test:** Confirm the splash and detective artwork, touch controls, RGB LED and SD behavior are unchanged; watch the scrolling graph for several minutes; verify the counters remain responsive; confirm that the classic graph still works with the option disabled, then restore the option. Check both CYD display variants if available.
 

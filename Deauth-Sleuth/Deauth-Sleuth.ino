@@ -21,6 +21,7 @@
   - Adjustable channel-hop presets in Auto Scan mode
   - Splash screen and custom packet/status artwork
   - ESP32 UI Kit scrolling activity graph with classic graph fallback
+  - ESP32 UI Kit footer toast notifications and tap-to-dismiss
   - Live packet activity and session statistics
   - SD card status icons with on-screen logging toggle
   - Expanded CSV logging for deauth/disassoc events
@@ -47,6 +48,7 @@
 #include <TFT_eSPI.h>
 #include <ATOMNFT_TFT.h>  // ATOMNFT ESP32 UI Kit v0.4.0
 #include "config.h"
+#include "FooterToast.h"
 
 // ============================================================
 // Sprites
@@ -330,6 +332,33 @@ unsigned long graphSampleIntervalMs = 180;
 // Keep the classic graph data/renderer available if the sprite cannot be allocated.
 ATOMNFT::TFT::ScrollingGraph packetGraph(tft);
 bool packetGraphReady = false;
+
+// ============================================================
+// UI Kit footer notifications (UI thread only)
+// ============================================================
+ATOMNFT::TFT::ToastStyle makeFooterToastStyle() {
+  ATOMNFT::TFT::ToastStyle style;
+  style.width = TOUCH_SD_W;
+  style.height = TOAST_HEIGHT;
+  style.top = TOAST_TOP;
+  style.animation = TOAST_ANIMATION_MS;
+  style.background = COL_BG;
+  style.surface = COL_PANEL2;
+  style.text = COL_TEXT;
+  style.colors[0] = COL_LOG;
+  style.colors[1] = COL_ACCENT;
+  style.colors[2] = COL_WARN;
+  style.colors[3] = COL_ALERT;
+  return style;
+}
+
+FooterToast footerToast(tft, makeFooterToastStyle());
+bool toastLastSdReady = false;
+EvilTwinState toastLastTwinState = TWIN_LEARNING;
+bool haveDeauthToast = false;
+bool haveTwinToast = false;
+uint32_t lastDeauthToastMs = 0;
+uint32_t lastTwinToastMs = 0;
 
 // ============================================================
 // Touch debounce
@@ -1158,11 +1187,83 @@ bool writeEvilTwinEventToSD(const EvilTwinLogEvent &evt) {
 }
 
 // ============================================================
+// UI notifications (presentation only; detector behavior is unchanged)
+// ============================================================
+void showUiToast(ATOMNFT::ToastKind kind, const char* message) {
+  if (!footerToast.isReady()) return;
+  if (!footerToast.push(kind, message, TOAST_HOLD_MS)) {
+    Serial.println("[UI] Toast queue full");
+  }
+}
+
+void initFooterToasts() {
+  if (!TOAST_ENABLED) return;
+  if (!footerToast.begin()) {
+    Serial.println("[UI] Toast geometry invalid; using classic footer");
+    return;
+  }
+
+  toastLastSdReady = sdCardReady;
+  toastLastTwinState = evilTwinState;
+  Serial.println("[UI] Footer toast notifications ready");
+  if (sdCardReady) {
+    showUiToast(ATOMNFT::ToastKind::Info, "SD ready; logging off");
+  } else {
+    showUiToast(ATOMNFT::ToastKind::Warning, "SD card not ready");
+  }
+}
+
+void updateToastStatus() {
+  if (!footerToast.isReady()) return;
+
+  // Notify about existing state changes only; no per-packet or per-write toasts.
+  if (sdCardReady != toastLastSdReady) {
+    toastLastSdReady = sdCardReady;
+    if (sdCardReady) {
+      showUiToast(ATOMNFT::ToastKind::Success, "SD card ready");
+    } else {
+      showUiToast(ATOMNFT::ToastKind::Error, "SD card unavailable");
+    }
+  }
+
+  if (evilTwinState != toastLastTwinState) {
+    toastLastTwinState = evilTwinState;
+    if (evilTwinState == TWIN_SUSPICIOUS || evilTwinState == TWIN_HIGH_RISK) {
+      const uint32_t now = millis();
+      if (!haveTwinToast || uint32_t(now - lastTwinToastMs) >= TOAST_ALERT_COOLDOWN_MS) {
+        haveTwinToast = true;
+        lastTwinToastMs = now;
+        showUiToast(ATOMNFT::ToastKind::Warning, "Possible Evil Twin");
+      }
+    }
+  }
+}
+
+void toggleSdLoggingFromUi() {
+  if (!sdCardReady) {
+    showUiToast(ATOMNFT::ToastKind::Warning, "SD card not ready");
+    return;
+  }
+  sdLoggingEnabled = !sdLoggingEnabled;
+  showUiToast(sdLoggingEnabled ? ATOMNFT::ToastKind::Success : ATOMNFT::ToastKind::Info,
+              sdLoggingEnabled ? "SD logging enabled" : "SD logging disabled");
+}
+
+// ============================================================
 // UI-thread event handling
 // ============================================================
 void handleDeauthEventOnUiThread() {
   setVisualState(STATE_DEAUTH_SEEN, DEAUTH_VISUAL_DURATION_MS);
   setLedMode(LED_MODE_ALERT, LED_ALERT_HOLD_MS);
+
+  // Rate limit the visual toast only, not detection, counting or logging.
+  const uint32_t now = millis();
+  if (footerToast.isReady() &&
+      (!haveDeauthToast || uint32_t(now - lastDeauthToastMs) >= TOAST_ALERT_COOLDOWN_MS)) {
+    haveDeauthToast = true;
+    lastDeauthToastMs = now;
+    showUiToast(ATOMNFT::ToastKind::Warning, "Deauth/disassoc activity");
+  }
 }
 
 void triggerSdFlash() {
@@ -1366,31 +1467,43 @@ void handleTouch() {
 
     if (millis() - lastTouchToggleMs > touchDebounceMs) {
 
-      if (isPointInRect(tx, ty, TOUCH_MODE_X, TOUCH_MODE_Y, TOUCH_MODE_W, TOUCH_MODE_H)) {
+      // A toast owns the SD-button strip until fully hidden. This prevents
+      // dismissing a toast from accidentally changing SD logging.
+      if (footerToast.consumeTouch(tx, ty, millis())) {
+        lastTouchToggleMs = millis();
+      }
+      else if (isPointInRect(tx, ty, SD_ICON_X, SD_ICON_Y, SD_ICON_TOUCH_W, HEADER_H)) {
+        // The existing header SD icon remains an alternate control while a toast is visible.
+        toggleSdLoggingFromUi();
+        lastTouchToggleMs = millis();
+      }
+      else if (isPointInRect(tx, ty, TOUCH_MODE_X, TOUCH_MODE_Y, TOUCH_MODE_W, TOUCH_MODE_H)) {
         scanMode = (scanMode == MODE_AUTO_SCAN) ? MODE_MANUAL_SCAN : MODE_AUTO_SCAN;
         if (scanMode == MODE_AUTO_SCAN) {
           lastHopMs = millis();
         } else {
           applyCurrentChannel();
         }
+        showUiToast(ATOMNFT::ToastKind::Info,
+                    scanMode == MODE_AUTO_SCAN ? "Auto Scan" : "Manual Scan");
         lastTouchToggleMs = millis();
       }
       else if (isPointInRect(tx, ty, TOUCH_CH_X, TOUCH_CH_Y, TOUCH_CH_W, TOUCH_CH_H)) {
         if (scanMode == MODE_MANUAL_SCAN) {
           stepManualChannel();
+          showUiToast(ATOMNFT::ToastKind::Info, "Channel changed");
           lastTouchToggleMs = millis();
         }
       }
       else if (isPointInRect(tx, ty, TOUCH_HOP_X, TOUCH_HOP_Y, TOUCH_HOP_W, TOUCH_HOP_H)) {
         if (scanMode == MODE_AUTO_SCAN) {
           cycleHopPreset();
+          showUiToast(ATOMNFT::ToastKind::Info, "Hop interval changed");
           lastTouchToggleMs = millis();
         }
       }
       else if (isPointInRect(tx, ty, TOUCH_SD_X, TOUCH_SD_Y, TOUCH_SD_W, TOUCH_SD_H)) {
-        if (sdCardReady) {
-          sdLoggingEnabled = !sdLoggingEnabled;
-        }
+        toggleSdLoggingFromUi();
         lastTouchToggleMs = millis();
       }
     }
@@ -1646,7 +1759,14 @@ void updateDynamicUI() {
   updateSpriteInfoPanel();
   updateGraphPanel();
   updateStatsPanel();
-  updateTouchButton();
+
+  // Exactly one owner draws the footer: the toast while active/queued,
+  // or the unchanged SD button once all toast animations have finished.
+  updateToastStatus();
+  footerToast.update(millis());
+  if (!footerToast.ownsFooter()) {
+    updateTouchButton();
+  }
 }
 
 // ============================================================
@@ -1728,6 +1848,7 @@ void setup() {
 
   // Allocate the graph after the radio and SD have reserved their memory.
   initPacketGraph();
+  initFooterToasts();
 }
 
 // ============================================================
