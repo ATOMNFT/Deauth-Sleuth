@@ -85,7 +85,7 @@ public:
     d.setTextDatum(MC_DATUM);
     d.drawString("SD storage used",GAUGE_X,44,2);
     d.setTextDatum(TL_DATUM);
-    rightText(40,"FW v1.2.0");
+    rightText(40,"FW v1.21");
     rightText(60,"UI Kit v0.4.0");
   }
 

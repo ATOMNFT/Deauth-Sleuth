@@ -6,12 +6,12 @@
 ![Touch](https://img.shields.io/badge/Touch-Enabled-16A34A?style=for-the-badge)
 ![Logging](https://img.shields.io/badge/Logging-SD%20CSV-15803D?style=for-the-badge)
 ![Evil Twin](https://img.shields.io/badge/Evil%20Twin-Detection-B22222?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-1.2.0-228B22?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-1.21--dev-228B22?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-Working-22C55E?style=for-the-badge)
 
-# 🔎 Deauth Sleuth v1.2.0
+# 🔎 Deauth Sleuth v1.21 Development
 
-> **Version: v1.2.0 — UI & System Customization.** The original detective and splash artwork and existing monitoring features are preserved. The web flasher includes v1.2.0 firmware for both CYD display variants. See the [changelog](CHANGELOG.md) and [known limitations](KNOWN_LIMITATIONS.md).
+> **Development branch:** v1.21 Home Assistant / USB Serial integration, synchronized with the v1.2.0 UI & System Customization release. Original detective artwork and dashboard are preserved. The [web flasher](https://atomnft.github.io/Deauth-Sleuth/flash0.html) installs the stable v1.2.0 builds, not this experimental serial/headless firmware. See the [changelog](CHANGELOG.md) and [known limitations](KNOWN_LIMITATIONS.md).
 
 ![Deauth Sleuth header](Images/header-image.png)
 
@@ -46,6 +46,10 @@ These photos show the earlier dashboard and artwork; the v1.2.0 settings and inf
 - Logs Evil Twin alerts to a separate **evil_twin_log.csv** file
 - Uses custom image headers for normal scan, deauth alert, Evil Twin alert, capture, SD status, and splash screens
 - Includes **RGB LED status feedback** for scan, alert, and SD write states (Green for scanning, Red for alerts, and Blue when logging.)
+- Outputs structured **USB Serial JSON** for Home Assistant, Node-RED, and scripts
+- Supports optional **watched SSID/BSSID matching** to distinguish protected-network activity from nearby Wi-Fi noise
+- Sends periodic JSON **status/heartbeat** messages for availability monitoring
+- Supports **Headless Mode** for display-free ESP32 monitoring nodes
 
 ## What's new in v1.2.0
 
@@ -117,6 +121,46 @@ The on-screen status cycles between **Learn**, **Clear**, **Sus**, and **HIGH**.
 - **Board selection in Arduino IDE:** LOLIN D32
 - **Touch input:** `TFT_eSPI getTouch()`
 
+## 🖥️ Headless mode
+
+v1.21 adds a **Headless Mode** for using Deauth Sleuth as an always-on ESP32 Wi-Fi security sensor without a display attached.
+
+In `Deauth-Sleuth/config.h`, set:
+
+```cpp
+#define HEADLESS_MODE 1
+```
+
+When enabled, Deauth Sleuth skips initialization of the CYD TFT, touch interface, RGB LED, splash screen, and CYD SD-card hardware. Deauth/disassoc detection, Evil Twin detection, channel hopping, watched-network matching, and USB Serial JSON continue automatically after boot.
+
+Headless SD support is disabled by default for generic ESP32 boards:
+
+```cpp
+#define HEADLESS_SD_ENABLED 0
+```
+
+Only enable `HEADLESS_SD_ENABLED` if an SD card is intentionally wired to the configured SD pins.
+
+The normal CYD touchscreen build remains the default with `HEADLESS_MODE 0`.
+
+> **Development note:** v1.21 headless mode is intended for ESP32 boards with compatible Wi-Fi/promiscuous-mode support, but generic-board compatibility still needs hardware testing before being considered fully supported.
+
+## 🏠 USB Serial / Home Assistant integration
+
+The v1.21 development branch adds a machine-readable USB Serial interface while keeping the TFT interface and SD logging intact.
+
+Deauth Sleuth emits **one JSON object per line** at `115200` baud. Supported event types are:
+
+- `boot`
+- `status`
+- `deauth`
+- `disassoc`
+- `evil_twin`
+
+The JSON schema includes a `protocol` field so future integrations can detect breaking protocol changes.
+
+See [Home Assistant Serial Integration](docs/HOME_ASSISTANT_SERIAL.md) for configuration, event examples, and Node-RED guidance.
+
 ## 🎨🖌️ UI controls
 
 - **State box:** toggle **Auto Scan / Manual Scan**
@@ -179,7 +223,7 @@ millis,ssid,risk_score,state,reasons,known_bssid,suspect_bssid,known_channel,sus
 To flash this project in Arduino IDE, open the sketch and select **LOLIN D32** as the board.
 Although the hardware target is the **ESP32-2432S028R (Cheap Yellow Display / CYD)**, this board option is used for compiling and uploading in Arduino IDE.
 
-Use ESP32 Arduino core **2.0.10**, **TFT_eSPI 2.5.43**, and [**ATOMNFT ESP32 UI Kit v0.4.0**](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0). Install the UI Kit ZIP using **Sketch → Include Library → Add .ZIP Library**. Use the matching supplied TFT_eSPI setup: `User_Setup_CYD.h` for ILI9341 or `User_Setup_CYD2USB.h` for ST7789. User-adjustable hardware and default UI settings remain in `config.h`.
+Use ESP32 Arduino core **2.0.10**, **TFT_eSPI 2.5.43**, and [**ATOMNFT ESP32 UI Kit v0.4.0**](https://github.com/ATOMNFT/ESP32-UI-Kit/releases/tag/v0.4.0). Install the UI Kit ZIP using **Sketch → Include Library → Add .ZIP Library**. Use the matching supplied TFT_eSPI setup: `User_Setup_CYD.h` for ILI9341 or `User_Setup_CYD2USB.h` for ST7789. User-adjustable hardware and default UI settings remain in `config.h`. v1.21 also adds USB Serial controls, heartbeat timing, auto-start monitoring, and watched-network lists.
 
 Once the board and port are selected, compile and upload normally.
 
